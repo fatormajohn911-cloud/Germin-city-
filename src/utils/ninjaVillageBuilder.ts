@@ -167,6 +167,330 @@ function createRamenSwirlSignTexture(): THREE.CanvasTexture {
   return tex;
 }
 
+function createJapaneseKawaraTileTexture(roofHex: string): THREE.CanvasTexture {
+  const canvas = document.createElement('canvas');
+  canvas.width = 512;
+  canvas.height = 512;
+  const ctx = canvas.getContext('2d')!;
+
+  ctx.fillStyle = roofHex;
+  ctx.fillRect(0, 0, 512, 512);
+
+  const rows = 16;
+  const cols = 12;
+  const rh = 512 / rows;
+  const cw = 512 / cols;
+
+  for (let r = 0; r < rows; r++) {
+    // Horizontal overlapping tile course shadow & sunlit highlight
+    ctx.fillStyle = 'rgba(0, 0, 0, 0.36)';
+    ctx.fillRect(0, r * rh + rh - 6, 512, 6);
+    ctx.fillStyle = 'rgba(255, 255, 255, 0.18)';
+    ctx.fillRect(0, r * rh, 512, 3);
+
+    const off = (r % 2) * (cw / 2);
+    for (let c = -1; c <= cols; c++) {
+      const cx = c * cw + off;
+      const cy = r * rh;
+      // Kawara cylindrical curved ceramic tile gradient
+      const tileGrad = ctx.createLinearGradient(cx, cy, cx + cw, cy);
+      tileGrad.addColorStop(0.0, 'rgba(0, 0, 0, 0.35)');
+      tileGrad.addColorStop(0.25, 'rgba(255, 255, 255, 0.16)');
+      tileGrad.addColorStop(0.5, 'rgba(255, 255, 255, 0.28)');
+      tileGrad.addColorStop(0.75, 'rgba(255, 255, 255, 0.12)');
+      tileGrad.addColorStop(1.0, 'rgba(0, 0, 0, 0.42)');
+      ctx.fillStyle = tileGrad;
+      ctx.fillRect(cx + 1, cy + 2, cw - 2, rh - 4);
+
+      // Curved bottom scallop rim cap (Tomoe / Kawara end-cap)
+      ctx.strokeStyle = 'rgba(0, 0, 0, 0.45)';
+      ctx.lineWidth = 2.4;
+      ctx.beginPath();
+      ctx.arc(cx + cw / 2, cy + rh - 2, cw * 0.46, 0, Math.PI);
+      ctx.stroke();
+    }
+  }
+
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.wrapS = THREE.RepeatWrapping;
+  tex.wrapT = THREE.RepeatWrapping;
+  tex.repeat.set(3, 2);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.needsUpdate = true;
+  return tex;
+}
+
+function createHinokiWoodGrainTexture(woodHex = '#92400e'): THREE.CanvasTexture {
+  const canvas = document.createElement('canvas');
+  canvas.width = 512;
+  canvas.height = 512;
+  const ctx = canvas.getContext('2d')!;
+
+  ctx.fillStyle = woodHex;
+  ctx.fillRect(0, 0, 512, 512);
+
+  // Directional wood fiber grain lines
+  for (let i = 0; i < 400; i++) {
+    const y = Math.random() * 512;
+    const h = 1 + Math.random() * 3;
+    ctx.fillStyle = i % 2 === 0 ? 'rgba(0, 0, 0, 0.14)' : 'rgba(255, 255, 255, 0.09)';
+    ctx.fillRect(0, y, 512, h);
+  }
+
+  // Wavy growth rings and timber knots
+  ctx.strokeStyle = 'rgba(60, 20, 5, 0.20)';
+  ctx.lineWidth = 1.8;
+  for (let y = 16; y < 512; y += 32) {
+    ctx.beginPath();
+    ctx.moveTo(0, y);
+    for (let x = 0; x < 512; x += 32) {
+      ctx.lineTo(x, y + Math.sin(x * 0.04) * 5);
+    }
+    ctx.stroke();
+  }
+
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.wrapS = THREE.RepeatWrapping;
+  tex.wrapT = THREE.RepeatWrapping;
+  tex.repeat.set(2, 4);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.needsUpdate = true;
+  return tex;
+}
+
+function createDarkCharredCedarTexture(darkHex = '#381c0d'): THREE.CanvasTexture {
+  const canvas = document.createElement('canvas');
+  canvas.width = 512;
+  canvas.height = 512;
+  const ctx = canvas.getContext('2d')!;
+
+  ctx.fillStyle = darkHex;
+  ctx.fillRect(0, 0, 512, 512);
+
+  for (let i = 0; i < 600; i++) {
+    const y = Math.random() * 512;
+    ctx.fillStyle = i % 2 === 0 ? 'rgba(0, 0, 0, 0.28)' : 'rgba(255, 255, 255, 0.06)';
+    ctx.fillRect(0, y, 512, 1 + Math.random() * 2.5);
+  }
+
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.wrapS = THREE.RepeatWrapping;
+  tex.wrapT = THREE.RepeatWrapping;
+  tex.repeat.set(2, 4);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.needsUpdate = true;
+  return tex;
+}
+
+function createKonohaCliffTexture(): THREE.CanvasTexture {
+  const canvas = document.createElement('canvas');
+  canvas.width = 512;
+  canvas.height = 512;
+  const ctx = canvas.getContext('2d')!;
+
+  // Warm sandstone ochre cliff base
+  ctx.fillStyle = '#c89d70';
+  ctx.fillRect(0, 0, 512, 512);
+
+  // Sedimentary horizontal rock strata bands
+  for (let y = 0; y < 512; y += 18) {
+    const bandHex =
+      y % 72 === 0
+        ? 'rgba(92, 64, 40, 0.38)'
+        : y % 36 === 0
+        ? 'rgba(173, 130, 87, 0.30)'
+        : 'rgba(222, 184, 135, 0.24)';
+    ctx.fillStyle = bandHex;
+    ctx.fillRect(0, y, 512, 8 + Math.random() * 10);
+  }
+
+  // Chisel tool marks, rocky fractures & stony speckles for Hokage Rock
+  for (let i = 0; i < 3500; i++) {
+    const x = Math.random() * 512;
+    const y = Math.random() * 512;
+    ctx.fillStyle = Math.random() > 0.5 ? 'rgba(60, 35, 15, 0.20)' : 'rgba(255, 240, 220, 0.16)';
+    ctx.fillRect(x, y, 2 + Math.random() * 4, 1 + Math.random() * 2);
+  }
+
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.wrapS = THREE.RepeatWrapping;
+  tex.wrapT = THREE.RepeatWrapping;
+  tex.repeat.set(4, 4);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.needsUpdate = true;
+  return tex;
+}
+
+function createCobblestoneFlagstoneTexture(): THREE.CanvasTexture {
+  const canvas = document.createElement('canvas');
+  canvas.width = 512;
+  canvas.height = 512;
+  const ctx = canvas.getContext('2d')!;
+
+  ctx.fillStyle = '#8f8881';
+  ctx.fillRect(0, 0, 512, 512);
+
+  const rows = 12;
+  const cols = 12;
+  const rh = 512 / rows;
+  const cw = 512 / cols;
+
+  for (let r = 0; r < rows; r++) {
+    const off = (r % 2) * (cw / 2);
+    for (let c = -1; c <= cols; c++) {
+      const cx = c * cw + off + 3;
+      const cy = r * rh + 3;
+      const w = cw - 6;
+      const h = rh - 6;
+      const stoneTone = (r * 7 + c * 13) % 4;
+      ctx.fillStyle =
+        stoneTone === 0
+          ? '#a8a29e'
+          : stoneTone === 1
+          ? '#b5afa9'
+          : stoneTone === 2
+          ? '#9c958f'
+          : '#bfb8b0';
+      ctx.fillRect(cx, cy, w, h);
+
+      // Highlight & mortar shadow
+      ctx.fillStyle = 'rgba(255, 255, 255, 0.16)';
+      ctx.fillRect(cx, cy, w, 2);
+      ctx.fillStyle = 'rgba(0, 0, 0, 0.30)';
+      ctx.fillRect(cx, cy + h - 2, w, 2);
+    }
+  }
+
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.wrapS = THREE.RepeatWrapping;
+  tex.wrapT = THREE.RepeatWrapping;
+  tex.repeat.set(4, 4);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.needsUpdate = true;
+  return tex;
+}
+
+function createShojiPaperWindowTexture(): THREE.CanvasTexture {
+  const canvas = document.createElement('canvas');
+  canvas.width = 256;
+  canvas.height = 256;
+  const ctx = canvas.getContext('2d')!;
+
+  // Warm glowing washi paper base
+  ctx.fillStyle = '#fef3c7';
+  ctx.fillRect(0, 0, 256, 256);
+
+  // Shoji wooden lattice grid
+  ctx.strokeStyle = '#451a03';
+  ctx.lineWidth = 6;
+  ctx.strokeRect(3, 3, 250, 250);
+
+  ctx.lineWidth = 3.5;
+  for (let x = 32; x < 256; x += 32) {
+    ctx.beginPath();
+    ctx.moveTo(x, 0);
+    ctx.lineTo(x, 256);
+    ctx.stroke();
+  }
+  for (let y = 32; y < 256; y += 32) {
+    ctx.beginPath();
+    ctx.moveTo(0, y);
+    ctx.lineTo(256, y);
+    ctx.stroke();
+  }
+
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.needsUpdate = true;
+  return tex;
+}
+
+function createKonohaPlasterWallTexture(plasterHex = '#fef3c7'): THREE.CanvasTexture {
+  const canvas = document.createElement('canvas');
+  canvas.width = 512;
+  canvas.height = 512;
+  const ctx = canvas.getContext('2d')!;
+
+  ctx.fillStyle = plasterHex;
+  ctx.fillRect(0, 0, 512, 512);
+
+  // Earthen clay textural variations
+  for (let i = 0; i < 4000; i++) {
+    const x = Math.random() * 512;
+    const y = Math.random() * 512;
+    ctx.fillStyle = Math.random() > 0.5 ? 'rgba(0, 0, 0, 0.04)' : 'rgba(255, 255, 255, 0.06)';
+    ctx.fillRect(x, y, 2, 2);
+  }
+
+  // Wooden baseboard footer trim
+  ctx.fillStyle = '#451a03';
+  ctx.fillRect(0, 488, 512, 24);
+
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.wrapS = THREE.RepeatWrapping;
+  tex.wrapT = THREE.RepeatWrapping;
+  tex.repeat.set(2, 2);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.needsUpdate = true;
+  return tex;
+}
+
+function createDangoSignTexture(): THREE.CanvasTexture {
+  const canvas = document.createElement('canvas');
+  canvas.width = 512;
+  canvas.height = 160;
+  const ctx = canvas.getContext('2d')!;
+
+  ctx.fillStyle = '#451a03';
+  ctx.fillRect(0, 0, 512, 160);
+  ctx.strokeStyle = '#dc2626';
+  ctx.lineWidth = 10;
+  ctx.strokeRect(5, 5, 502, 150);
+
+  ctx.fillStyle = '#fef3c7';
+  ctx.font = 'bold 44px serif';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillText('🍡 甘栗甘 · MITARASHI DANGO', 256, 62);
+
+  ctx.font = 'bold 22px sans-serif';
+  ctx.fillStyle = '#fbbf24';
+  ctx.fillText('TRADITIONAL KONOHA CONFECTIONERY', 256, 114);
+
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.needsUpdate = true;
+  return tex;
+}
+
+function createYamanakaFlowerSignTexture(): THREE.CanvasTexture {
+  const canvas = document.createElement('canvas');
+  canvas.width = 512;
+  canvas.height = 160;
+  const ctx = canvas.getContext('2d')!;
+
+  ctx.fillStyle = '#14532d';
+  ctx.fillRect(0, 0, 512, 160);
+  ctx.strokeStyle = '#f472b6';
+  ctx.lineWidth = 10;
+  ctx.strokeRect(5, 5, 502, 150);
+
+  ctx.fillStyle = '#fdf2f8';
+  ctx.font = 'bold 44px serif';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillText('🌸 山中花店 · YAMANAKA FLOWERS', 256, 62);
+
+  ctx.font = 'bold 22px sans-serif';
+  ctx.fillStyle = '#fbcfe8';
+  ctx.fillText('FRESH SHINOBI BOTANICALS & BONSAI', 256, 114);
+
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.needsUpdate = true;
+  return tex;
+}
+
 /**
  * Builds the Extended Northern Scenic Road Trip Highway (z = -38.5 to -788, 750m long = 2.78x distance)
  * and the realistic Naruto Shippuden-inspired Hidden Leaf Ninja Village (z = -788 to -928) matching the reference artwork.
@@ -203,7 +527,23 @@ export function buildNinjaVillageAndHighway(): NinjaVillageBuildResult {
     }
   };
 
-  // Shared Materials
+  // Grand Procedural PBR Textures (Cached once, reused across hundreds of meshes)
+  const kawaraGreenTex = createJapaneseKawaraTileTexture('#15803d');
+  const kawaraTealTex = createJapaneseKawaraTileTexture('#0d9488');
+  const kawaraTerracottaTex = createJapaneseKawaraTileTexture('#c2410c');
+  const kawaraOchreTex = createJapaneseKawaraTileTexture('#d97706');
+  const kawaraSlateTex = createJapaneseKawaraTileTexture('#1e293b');
+  const kawaraCobaltTex = createJapaneseKawaraTileTexture('#1d4ed8');
+
+  const hinokiWoodTex = createHinokiWoodGrainTexture('#92400e');
+  const darkCedarTex = createDarkCharredCedarTexture('#3b1a06');
+  const konohaCliffTex = createKonohaCliffTexture();
+  const cobblestoneTex = createCobblestoneFlagstoneTexture();
+  const plasterWallTex = createKonohaPlasterWallTexture('#f8fafc');
+  const creamWallTex = createKonohaPlasterWallTexture('#fef3c7');
+  const shojiWindowTex = createShojiPaperWindowTexture();
+
+  // Shared High-Detail Materials with Grand Textures
   const roadAsphaltMat = new THREE.MeshStandardMaterial({
     color: '#293241',
     roughness: 0.72,
@@ -215,13 +555,15 @@ export function buildNinjaVillageAndHighway(): NinjaVillageBuildResult {
   });
   const laneGoldMat = new THREE.MeshBasicMaterial({ color: '#fbbf24' });
   const villageEarthRoadMat = new THREE.MeshStandardMaterial({
-    color: '#c2a685',
-    roughness: 0.86,
+    map: cobblestoneTex,
+    color: '#d4bba0',
+    roughness: 0.82,
     metalness: 0.02,
   });
   const villageStonePavingMat = new THREE.MeshStandardMaterial({
-    color: '#a8a29e',
-    roughness: 0.76,
+    map: cobblestoneTex,
+    roughness: 0.72,
+    metalness: 0.04,
   });
   const meadowGrassMat = new THREE.MeshStandardMaterial({
     color: '#3f7d4c',
@@ -236,22 +578,26 @@ export function buildNinjaVillageAndHighway(): NinjaVillageBuildResult {
     roughness: 0.84,
   });
   const cliffStoneMat = new THREE.MeshStandardMaterial({
+    map: konohaCliffTex,
     color: '#8c7a6b',
     roughness: 0.85,
     metalness: 0.04,
   });
   // Realistic warm sandstone & ochre cliff rock matching the Hokage Mountain in the reference image
   const sandstoneCliffMat = new THREE.MeshStandardMaterial({
+    map: konohaCliffTex,
     color: '#c89d70',
     roughness: 0.82,
     metalness: 0.04,
   });
   const sandstoneStrataMat = new THREE.MeshStandardMaterial({
+    map: konohaCliffTex,
     color: '#ad8257',
     roughness: 0.86,
     metalness: 0.04,
   });
   const hokageCarvedRockMat = new THREE.MeshStandardMaterial({
+    map: konohaCliffTex,
     color: '#d9b38c',
     roughness: 0.72,
     metalness: 0.05,
@@ -267,53 +613,56 @@ export function buildNinjaVillageAndHighway(): NinjaVillageBuildResult {
     metalness: 0.12,
   });
   const darkTimberMat = new THREE.MeshStandardMaterial({
-    color: '#451a03',
-    roughness: 0.75,
+    map: darkCedarTex,
+    roughness: 0.72,
+    metalness: 0.05,
   });
   const warmWoodMat = new THREE.MeshStandardMaterial({
-    color: '#92400e',
-    roughness: 0.68,
+    map: hinokiWoodTex,
+    roughness: 0.65,
+    metalness: 0.04,
   });
   const plasterWallMat = new THREE.MeshStandardMaterial({
-    color: '#f8fafc',
+    map: plasterWallTex,
     roughness: 0.65,
   });
   const warmCreamWallMat = new THREE.MeshStandardMaterial({
-    color: '#fef3c7',
+    map: creamWallTex,
     roughness: 0.68,
   });
   const civicBlueWallMat = new THREE.MeshStandardMaterial({
+    map: creamWallTex,
     color: '#e0f2fe',
     roughness: 0.62,
   });
   const greenTileRoofMat = new THREE.MeshStandardMaterial({
-    color: '#15803d',
-    roughness: 0.48,
+    map: kawaraGreenTex,
+    roughness: 0.44,
     metalness: 0.12,
   });
   const tealPagodaRoofMat = new THREE.MeshStandardMaterial({
-    color: '#0d9488',
-    roughness: 0.44,
+    map: kawaraTealTex,
+    roughness: 0.42,
     metalness: 0.15,
   });
   const cobaltDomeMat = new THREE.MeshStandardMaterial({
-    color: '#1d4ed8',
-    roughness: 0.4,
+    map: kawaraCobaltTex,
+    roughness: 0.38,
     metalness: 0.18,
   });
   const ochreRoofMat = new THREE.MeshStandardMaterial({
-    color: '#d97706',
-    roughness: 0.48,
+    map: kawaraOchreTex,
+    roughness: 0.45,
     metalness: 0.1,
   });
   const darkSlateRoofMat = new THREE.MeshStandardMaterial({
-    color: '#1e293b',
-    roughness: 0.52,
+    map: kawaraSlateTex,
+    roughness: 0.48,
     metalness: 0.15,
   });
   const terracottaRoofMat = new THREE.MeshStandardMaterial({
-    color: '#c2410c',
-    roughness: 0.48,
+    map: kawaraTerracottaTex,
+    roughness: 0.45,
     metalness: 0.1,
   });
   const lanternGlowMat = new THREE.MeshStandardMaterial({
@@ -329,9 +678,10 @@ export function buildNinjaVillageAndHighway(): NinjaVillageBuildResult {
     roughness: 0.25,
   });
   const nightWindowMat = new THREE.MeshStandardMaterial({
+    map: shojiWindowTex,
     color: '#fde68a',
     emissive: '#f59e0b',
-    emissiveIntensity: 0.55,
+    emissiveIntensity: 0.65,
     roughness: 0.3,
   });
   const goldTrimMat = new THREE.MeshStandardMaterial({
@@ -343,6 +693,7 @@ export function buildNinjaVillageAndHighway(): NinjaVillageBuildResult {
   const animatedWatermills: THREE.Object3D[] = [];
   const animatedWaterfalls: THREE.Mesh[] = [];
   const animatedGuardArms: THREE.Object3D[] = [];
+  const animatedSwings: THREE.Group[] = [];
 
   // Helper: Traditional Japanese / Shinobi Pagoda Roof Tier
   const createPagodaRoof = (
@@ -2031,7 +2382,7 @@ export function buildNinjaVillageAndHighway(): NinjaVillageBuildResult {
   academyTowerRoof.position.set(-6.5, 12.5, 2.5);
   academyGroup.add(academyTowerRoof);
 
-  // Iconic Academy Courtyard Tree & Wooden Rope Swing!
+  // Iconic Academy Courtyard Tree & Wooden Rope Swing (with Gentle Breeze Physics Sway!)
   const swingTree = createScenicTree(7.5, 0, 8.2, 'giant_shinobi', 0.82);
   academyGroup.add(swingTree);
 
@@ -2040,15 +2391,20 @@ export function buildNinjaVillageAndHighway(): NinjaVillageBuildResult {
   branchBeam.position.set(5.8, 4.2, 8.2);
   academyGroup.add(branchBeam);
 
-  for (const rx of [5.1, 6.1]) {
+  const swingUnit = new THREE.Group();
+  swingUnit.position.set(5.6, 4.2, 8.2);
+
+  for (const rx of [-0.5, 0.5]) {
     const rope = new THREE.Mesh(new THREE.CylinderGeometry(0.03, 0.03, 3.1, 6), warmWoodMat);
-    rope.position.set(rx, 2.65, 8.2);
-    academyGroup.add(rope);
+    rope.position.set(rx, -1.55, 0);
+    swingUnit.add(rope);
   }
   const swingSeat = new THREE.Mesh(new THREE.BoxGeometry(1.3, 0.12, 0.48), warmWoodMat);
-  swingSeat.position.set(5.6, 1.1, 8.2);
+  swingSeat.position.set(0, -3.1, 0);
   swingSeat.castShadow = true;
-  academyGroup.add(swingSeat);
+  swingUnit.add(swingSeat);
+  academyGroup.add(swingUnit);
+  animatedSwings.push(swingUnit);
 
   registerPickable('ninja_academy', academyGroup);
   root.add(academyGroup);
@@ -2473,9 +2829,210 @@ export function buildNinjaVillageAndHighway(): NinjaVillageBuildResult {
     rMesh.traverse((c) => {
       if ((c as THREE.Mesh).isMesh) c.userData = { type: 'decor' };
     });
+    // Kishimoto-style rooftop galvanized water tanks & stovepipe chimneys on select townhouses
+    if (Math.abs(tx) > 20) {
+      const tank = new THREE.Mesh(
+        new THREE.CylinderGeometry(0.85, 0.85, 1.6, 12),
+        new THREE.MeshStandardMaterial({ color: '#64748b', roughness: 0.45, metalness: 0.6 })
+      );
+      tank.position.set(w * 0.28, h + 1.2, 0);
+      tank.castShadow = true;
+      th.add(tank);
+
+      const chimney = new THREE.Mesh(
+        new THREE.CylinderGeometry(0.16, 0.16, 1.4, 8),
+        darkTimberMat
+      );
+      chimney.position.set(-w * 0.28, h + 1.1, w * 0.2);
+      th.add(chimney);
+    }
+
     th.add(rMesh);
     root.add(th);
   }
+
+  // Kishimoto's Signature Konoha Infrastructure: Wooden Utility Poles & Overhead Power Lines
+  const poleGroup = new THREE.Group();
+  poleGroup.name = 'KonohaUtilityInfrastructure';
+  const poleCoords: [number, number][] = [
+    [-6.8, -316],
+    [6.8, -328],
+    [-6.8, -344],
+    [6.8, -360],
+    [-6.8, -376],
+    [6.8, -390],
+    [-24, -342],
+    [-42, -342],
+  ];
+  for (const [px, pz] of poleCoords) {
+    const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.2, 0.26, 11, 8), darkTimberMat);
+    pole.position.set(px, 5.5, pz);
+    pole.castShadow = true;
+    poleGroup.add(pole);
+
+    // Crossarms & Ceramic Insulators
+    for (const [cy, armLen] of [
+      [9.8, 3.2],
+      [10.6, 2.2],
+    ] as [number, number][]) {
+      const arm = new THREE.Mesh(new THREE.BoxGeometry(armLen, 0.18, 0.22), darkTimberMat);
+      arm.position.set(px, cy, pz);
+      poleGroup.add(arm);
+
+      for (const side of [-1, 1]) {
+        const ins = new THREE.Mesh(
+          new THREE.CylinderGeometry(0.08, 0.1, 0.26, 6),
+          new THREE.MeshStandardMaterial({ color: '#f1f5f9', roughness: 0.3 })
+        );
+        ins.position.set(px + side * (armLen * 0.45), cy + 0.18, pz);
+        poleGroup.add(ins);
+      }
+    }
+
+    // Cylindrical Galvanized Transformer Drum on every other pole
+    if (Math.abs(pz) % 24 < 14) {
+      const trans = new THREE.Mesh(
+        new THREE.CylinderGeometry(0.38, 0.38, 1.1, 10),
+        new THREE.MeshStandardMaterial({ color: '#475569', roughness: 0.5, metalness: 0.4 })
+      );
+      trans.position.set(px + 0.45, 8.8, pz);
+      trans.castShadow = true;
+      poleGroup.add(trans);
+    }
+  }
+
+  // Suspended Overhead Power Cables crisscrossing between utility poles
+  const cableMat = new THREE.MeshBasicMaterial({ color: '#0f172a' });
+  for (let i = 0; i < poleCoords.length - 1; i++) {
+    const [p1x, p1z] = poleCoords[i];
+    const [p2x, p2z] = poleCoords[i + 1];
+    const dx = p2x - p1x;
+    const dz = p2z - p1z;
+    const dist = Math.hypot(dx, dz);
+    const midX = (p1x + p2x) * 0.5;
+    const midZ = (p1z + p2z) * 0.5;
+    const cable = new THREE.Mesh(new THREE.CylinderGeometry(0.02, 0.02, dist, 4), cableMat);
+    cable.position.set(midX, 10.3, midZ);
+    cable.rotation.z = Math.PI / 2;
+    cable.rotation.y = Math.atan2(dx, dz) + Math.PI / 2;
+    poleGroup.add(cable);
+  }
+  root.add(poleGroup);
+
+  // LANDMARK: YAMANAKA FLOWERS (山中花店) at (x = -15.5, z = -332)
+  const yamanakaGroup = new THREE.Group();
+  yamanakaGroup.position.set(-15.5, 0, -332);
+  const shopBase = new THREE.Mesh(new THREE.BoxGeometry(8.2, 5.2, 6.8), warmCreamWallMat);
+  shopBase.position.y = 2.6;
+  shopBase.castShadow = true;
+  shopBase.receiveShadow = true;
+  yamanakaGroup.add(shopBase);
+
+  const shopRoof = createPagodaRoof(10.2, 8.4, 2.4, greenTileRoofMat);
+  shopRoof.position.y = 5.2;
+  yamanakaGroup.add(shopRoof);
+
+  // Soft Pink & White Striped Sun Awning
+  const flowerAwning = new THREE.Mesh(
+    new THREE.BoxGeometry(7.6, 0.16, 2.2),
+    new THREE.MeshStandardMaterial({ color: '#f472b6', roughness: 0.6 })
+  );
+  flowerAwning.position.set(0, 2.8, 3.8);
+  flowerAwning.rotation.x = 0.15;
+  yamanakaGroup.add(flowerAwning);
+
+  // Outdoor Wooden Tiered Flower Displays & Planter Tubs
+  for (const [fx, fz] of [
+    [-2.4, 4.4],
+    [0, 4.4],
+    [2.4, 4.4],
+    [-1.8, 5.2],
+    [1.8, 5.2],
+  ]) {
+    const planter = new THREE.Mesh(new THREE.BoxGeometry(1.6, 0.7, 0.9), warmWoodMat);
+    planter.position.set(fx, 0.35, fz);
+    planter.castShadow = true;
+    yamanakaGroup.add(planter);
+
+    // Colorful Shinobi Botanicals & Sakura Bonsai
+    const flowerPuff = new THREE.Mesh(
+      new THREE.SphereGeometry(0.48, 8, 8),
+      new THREE.MeshStandardMaterial({
+        color: fx === 0 ? '#fbbf24' : fx < 0 ? '#ec4899' : '#38bdf8',
+        roughness: 0.7,
+      })
+    );
+    flowerPuff.position.set(fx, 0.85, fz);
+    yamanakaGroup.add(flowerPuff);
+  }
+
+  // Wooden Signboard "山中花店 · YAMANAKA FLOWERS"
+  const flowerSignTex = createYamanakaFlowerSignTexture();
+  const flowerSignMesh = new THREE.Mesh(
+    new THREE.BoxGeometry(5.4, 1.4, 0.14),
+    new THREE.MeshBasicMaterial({ map: flowerSignTex })
+  );
+  flowerSignMesh.position.set(0, 3.6, 3.5);
+  yamanakaGroup.add(flowerSignMesh);
+  root.add(yamanakaGroup);
+
+  // LANDMARK: AMAGURIAMA DANGO TEA HOUSE (甘栗甘) at (x = 11.5, z = -344)
+  const dangoGroup = new THREE.Group();
+  dangoGroup.position.set(11.5, 0, -344);
+  const dangoShop = new THREE.Mesh(new THREE.BoxGeometry(7.8, 4.8, 6.2), plasterWallMat);
+  dangoShop.position.y = 2.4;
+  dangoShop.castShadow = true;
+  dangoShop.receiveShadow = true;
+  dangoGroup.add(dangoShop);
+
+  const dangoRoof = createPagodaRoof(9.6, 7.8, 2.2, terracottaRoofMat);
+  dangoRoof.position.y = 4.8;
+  dangoGroup.add(dangoRoof);
+
+  // Traditional Red Tea Benches (Mousen) & Japanese Red Parasol (Nodategasa)
+  const teaBench = new THREE.Mesh(new THREE.BoxGeometry(3.6, 0.55, 1.2), crimsonLacquerMat);
+  teaBench.position.set(0, 0.28, 4.2);
+  teaBench.castShadow = true;
+  dangoGroup.add(teaBench);
+
+  // Traditional Red Japanese Parasol
+  const parasolPole = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.08, 3.2, 8), darkTimberMat);
+  parasolPole.position.set(1.4, 1.6, 4.2);
+  parasolPole.castShadow = true;
+  dangoGroup.add(parasolPole);
+
+  const parasolCap = new THREE.Mesh(new THREE.ConeGeometry(1.6, 0.55, 12), crimsonLacquerMat);
+  parasolCap.position.set(1.4, 3.2, 4.2);
+  parasolCap.castShadow = true;
+  dangoGroup.add(parasolCap);
+
+  // Plate with 3-Color Dango Skewers (Pink, White, Green)
+  const plate = new THREE.Mesh(new THREE.CylinderGeometry(0.35, 0.3, 0.06, 12), warmWoodMat);
+  plate.position.set(-0.6, 0.6, 4.2);
+  dangoGroup.add(plate);
+
+  for (const [dx, dColor] of [
+    [-0.12, '#f472b6'],
+    [0, '#ffffff'],
+    [0.12, '#86efac'],
+  ] as [number, string][]) {
+    const dangoBall = new THREE.Mesh(
+      new THREE.SphereGeometry(0.08, 8, 8),
+      new THREE.MeshStandardMaterial({ color: dColor, roughness: 0.3 })
+    );
+    dangoBall.position.set(-0.6 + dx, 0.68, 4.2);
+    dangoGroup.add(dangoBall);
+  }
+
+  // Confectionery Signboard "甘栗甘 · MITARASHI DANGO"
+  const dangoSignTex = createDangoSignTexture();
+  const dangoSignMesh = new THREE.Mesh(
+    new THREE.BoxGeometry(4.8, 1.3, 0.14),
+    new THREE.MeshBasicMaterial({ map: dangoSignTex })
+  );
+  dangoSignMesh.position.set(0, 3.2, 3.2);
+  dangoGroup.add(dangoSignMesh);
+  root.add(dangoGroup);
 
   // Village Street Stone Lanterns, Red Festival Lanterns & Lush Green Trees
   for (let lz = -316; lz >= -388; lz -= 12) {
@@ -2521,6 +3078,9 @@ export function buildNinjaVillageAndHighway(): NinjaVillageBuildResult {
       }
       for (const ga of animatedGuardArms) {
         ga.rotation.x = Math.sin(elapsedTime * 2.5) * 0.15;
+      }
+      for (const sw of animatedSwings) {
+        sw.rotation.x = Math.sin(elapsedTime * 1.5) * 0.16;
       }
     },
   };

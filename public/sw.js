@@ -121,8 +121,14 @@ self.addEventListener('fetch', (event) => {
     return;
   }
 
-  // 2. Bypass API calls (no caching of server API routes)
-  if (url.pathname.startsWith('/api/')) {
+  // 2. Bypass API calls and Google Cloud Run / AI Studio preview environments to prevent auth proxy 403 issues
+  if (
+    url.pathname.startsWith('/api/') ||
+    url.hostname.includes('run.app') ||
+    url.hostname.includes('aistudio.google.com') ||
+    url.hostname === 'localhost' ||
+    url.hostname === '127.0.0.1'
+  ) {
     return;
   }
 

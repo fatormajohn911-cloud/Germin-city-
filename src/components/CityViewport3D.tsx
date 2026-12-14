@@ -4,6 +4,9 @@ import {
   ArrowUp,
   Camera,
   Compass,
+  Crosshair,
+  Eye,
+  Film,
   Gamepad2,
   MessageSquare,
   Move,
@@ -18,7 +21,6 @@ import {
   CITY_BUILDINGS,
   DEFAULT_EXPLORER_PROFILE,
   findNearestSeatForPosition,
-  getOrCreateResidentDailyGoal,
   getResidentWeatherWardrobe,
   TWO_PLACE_SPOTS,
 } from '../data/cityData';
@@ -28,12 +30,17 @@ import {
   AICharacter,
   BuildingId,
   BuildingInfo,
+  BusControls,
+  BusDriveMode,
+  BusUiStatus,
   CreatedWorldObject,
   EmoteType,
   ExplorerProfile,
   GraphicsQuality,
   TimePhase,
+  TwoPlaceSeatCoord,
   TwoPlaceSpotId,
+  WeatherIntensity,
   WeatherType,
 } from '../types/game';
 import {
@@ -62,7 +69,15 @@ import {
 } from '../utils/humanoidRig';
 import { buildNinjaVillageAndHighway } from '../utils/ninjaVillageBuilder';
 
-export type CameraViewMode = 'chase' | 'action' | 'panoramic' | 'sky';
+export type CameraViewMode =
+  | 'chase'
+  | 'action'
+  | 'panoramic'
+  | 'sky'
+  | 'drone'
+  | 'movie'
+  | 'satellite'
+  | 'first_person';
 
 interface CityViewport3DProps {
   characters: AICharacter[];
@@ -84,6 +99,7 @@ interface CityViewport3DProps {
   gameHour: number;
   timePhase: TimePhase;
   weather?: WeatherType;
+  weatherIntensity?: WeatherIntensity;
   graphicsQuality: GraphicsQuality;
   joystickVector: { x: number; y: number };
   joystickInputRef?: React.MutableRefObject<{ x: number; y: number }>;
@@ -95,10 +111,6 @@ interface CityViewport3DProps {
   onPlayerPositionChange: (pos: { x: number; z: number }, nearbyCharId: string | null) => void;
   onPlayerAutoTargetReached?: (targetId?: string) => void;
   onClearCameraOverride: () => void;
-  onTriggerBridgeReflections?: (
-    theme: 'architecture' | 'mystery' | 'envoy',
-    direction?: 'to_neo_horizon' | 'to_gemini_city'
-  ) => void;
   playerSittingSpot?: {
     x: number;
     z: number;
@@ -106,10 +118,18 @@ interface CityViewport3DProps {
     spotId?: TwoPlaceSpotId;
     seatType?: 'bench' | 'chair';
     partnerId?: string;
-    partnerName?: string;
   } | null;
   onSelectTwoPlaceSpot?: (spotId: TwoPlaceSpotId, seatingChoice?: 'bench' | 'chairs') => void;
+  onSelectSeat?: (seat: {
+    x: number;
+    z: number;
+    rotationY: number;
+    spotId?: TwoPlaceSpotId;
+    seatType?: 'bench' | 'chair';
+  }) => void;
   onPlayerStandUp?: () => void;
+  busControlsRef?: React.MutableRefObject<BusControls | null>;
+  onBusStatusUpdate?: (status: BusUiStatus) => void;
   onVehicleTransitEvent?: (event: {
     vehicle: 'cyber_car' | 'bus';
     action: 'board' | 'exit';
@@ -119,8 +139,6 @@ interface CityViewport3DProps {
     locationLabel: string;
   }) => void;
 }
-
-export type BridgeReflectionTheme = 'architecture' | 'mystery' | 'envoy';
 
 export interface BusStopStationDef {
   id: string;
@@ -145,7 +163,7 @@ export const BUS_STOP_STATIONS: BusStopStationDef[] = [
     waypointIdx: 5,
     name: 'North Academy & Solaris Bus Stop',
     shortName: 'Academy & Solaris',
-    zone: 'Gemini City · North',
+    zone: 'Visions City · North',
     x: -10.5,
     z: -10.5,
     shelterX: -14.2,
@@ -160,7 +178,7 @@ export const BUS_STOP_STATIONS: BusStopStationDef[] = [
     waypointIdx: 6,
     name: 'Sunbeam Café & River Bus Stop',
     shortName: 'Sunbeam Café & River',
-    zone: 'Gemini City · West',
+    zone: 'Visions City · West',
     x: -10.5,
     z: 10.5,
     shelterX: -7.2,
@@ -175,7 +193,7 @@ export const BUS_STOP_STATIONS: BusStopStationDef[] = [
     waypointIdx: 7,
     name: 'Central Starlight Park & Harbor Stop',
     shortName: 'Starlight Park & Harbor',
-    zone: 'Gemini City · South-East',
+    zone: 'Visions City · South-East',
     x: 10.5,
     z: 10.5,
     shelterX: 14.2,
@@ -205,7 +223,7 @@ export const BUS_STOP_STATIONS: BusStopStationDef[] = [
     waypointIdx: 12,
     name: 'Cyber-Horizon Grand Plaza Station',
     shortName: 'Cyber-Horizon Plaza',
-    zone: 'Cyber Horizon · Central',
+    zone: 'J-Tech City · Central',
     x: 182.0,
     z: 1.65,
     shelterX: 182.0,
@@ -220,7 +238,7 @@ export const BUS_STOP_STATIONS: BusStopStationDef[] = [
     waypointIdx: 13,
     name: 'Astral Lagoon & Bio-Dome Station',
     shortName: 'Astral Lagoon Loop',
-    zone: 'Cyber Horizon · East Loop',
+    zone: 'J-Tech City · East Loop',
     x: 194.0,
     z: 0.0,
     shelterX: 198.2,
@@ -230,146 +248,6 @@ export const BUS_STOP_STATIONS: BusStopStationDef[] = [
     accentColor: '#22d3ee',
   },
 ];
-
-export function getResidentBridgeReflection(
-  char: AICharacter,
-  explorerName: string,
-  theme: BridgeReflectionTheme = 'architecture'
-): { quote: string; thought: string; emote: EmoteType; badge: string } {
-  const id = char.id.toLowerCase();
-  if (id === 'aria' || char.name === 'Ibrahim') {
-    if (theme === 'mystery') {
-      return {
-        quote: `Our civic charter binds all of us residents to Gemini Island, ${explorerName}. That’s why Neo-Horizon stands silent across the water—built as a pure architectural frontier that only you, the Explorer, can step into.`,
-        thought: `Reflecting on why only ${explorerName} can cross the Golden Horizon Bridge into the uninhabited metropolis.`,
-        emote: 'think',
-        badge: '🏛️ Structural Reflection',
-      };
-    }
-    if (theme === 'envoy') {
-      return {
-        quote: `Every time you streak across those 82 meters of crimson suspension steel, ${explorerName}, inspect how the Prism Twin Towers anchor into the obsidian seabed for my blueprints!`,
-        thought: `Hoping ${explorerName} brings back structural observations from Neo-Horizon’s Sky-Bridge.`,
-        emote: 'wave',
-        badge: '📐 Blueprint Envoy',
-      };
-    }
-    return {
-      quote: `Look at the catenary curve on the Golden Horizon Bridge, ${explorerName}—two 29-meter steel towers carrying you straight into Neo-Horizon’s neon-glass skyline. It’s the boldest engineering feat in our world.`,
-      thought: `Studying how the Golden Horizon Bridge spans the deep ocean channel to the Second City.`,
-      emote: 'clap',
-      badge: '🌉 Bridge Architecture',
-    };
-  }
-
-  if (id === 'leo' || char.name === 'Abdullah') {
-    if (theme === 'mystery') {
-      return {
-        quote: `My sensors show zero resident footprints in Neo-Horizon, bro—just automated hydro-foils, anti-gravity gyroscopes, and pure synthwave energy waiting exclusively for ${explorerName}!`,
-        thought: `Scanning the electromagnetic pulse of Neo-Horizon’s central gyroscope core from across the bay.`,
-        emote: 'think',
-        badge: '📡 Telemetry Scan',
-      };
-    }
-    if (theme === 'envoy') {
-      return {
-        quote: `Hit the bridge Hyper-Glide portal at full boost, ${explorerName}! When you touch down by the Quantum Data-Cube in Neo-Horizon, test how fast your jetpack charges near the neon grid!`,
-        thought: `Cheering ${explorerName} on as he launches through the Golden Horizon speed rings.`,
-        emote: 'cheer',
-        badge: '⚡ Hyper-Glide Boost',
-      };
-    }
-    return {
-      quote: `Bro, the Golden Horizon Bridge’s speed-boost rings are locked onto your Explorer signature! One tap and you can jet-glide straight from Gemini City into the heart of Neo-Horizon!`,
-      thought: `Admiring the glowing cyan and gold energy rings along the suspension bridge deck.`,
-      emote: 'cheer',
-      badge: '🤖 Cyber-Grid Tech',
-    };
-  }
-
-  if (id === 'elena' || char.name === 'Sana') {
-    if (theme === 'mystery') {
-      return {
-        quote: `There is a serene poetry to an uninhabited city across the sea, ${explorerName}. While our island hums with daily voices, Neo-Horizon listens in crystal stillness until your footsteps arrive.`,
-        thought: `Listening to the wind harp harmonics vibrating across the Golden Horizon suspension cables.`,
-        emote: 'think',
-        badge: '🎶 Acoustic Stillness',
-      };
-    }
-    if (theme === 'envoy') {
-      return {
-        quote: `When you cross the bridge into Neo-Horizon, ${explorerName}, visit the Solstice Geodesic Bio-Dome and tell me what the bioluminescent crystal trees sound like in the sea breeze.`,
-        thought: `Wishing ${explorerName} a peaceful journey across the Golden Horizon Bridge.`,
-        emote: 'wave',
-        badge: '🌸 Bio-Dome Harmony',
-      };
-    }
-    return {
-      quote: `From East Blossom Lane, the suspension cables of the Golden Horizon Bridge sing like a giant harp above the waves, guiding you toward those glowing cyan lagoons of Neo-Horizon.`,
-      thought: `Captivated by the reflection of Neo-Horizon’s magenta spires on the ocean strait.`,
-      emote: 'clap',
-      badge: '🌊 Harmonic Horizon',
-    };
-  }
-
-  if (id === 'kaelen' || char.name === 'Ephraim') {
-    if (theme === 'mystery') {
-      return {
-        quote: `Imagine a whole cyber-metropolis with 46-meter megatowers and not a single espresso bar yet! That’s why Neo-Horizon belongs to the Explorer—it’s your private sanctuary of light, ${explorerName}.`,
-        thought: `Picturing ${explorerName} looking back at Sunbeam Café’s warm lanterns from Neo-Horizon’s promenade.`,
-        emote: 'laugh',
-        badge: '☕ Roaster’s Wonder',
-      };
-    }
-    if (theme === 'envoy') {
-      return {
-        quote: `Enjoy your fast-travel flight across the Golden Horizon Bridge, my friend! Whenever you glide back to Gemini City, a fresh single-origin pour-over will be waiting on the patio.`,
-        thought: `Keeping a warm espresso ready for ${explorerName}’s return from the Second City.`,
-        emote: 'cheer',
-        badge: '🏠 Warm Return',
-      };
-    }
-    return {
-      quote: `Standing on the harbor pier at sunset and seeing the Golden Horizon Bridge light up between our cozy island and Neo-Horizon’s cyber-towers makes the whole world feel twice as grand, ${explorerName}!`,
-      thought: `Admiring how the sunset crimson steel of the bridge connects two completely different worlds.`,
-      emote: 'wave',
-      badge: '🌅 Two Worlds Connected',
-    };
-  }
-
-  if (id === 'maya' || char.name === 'Maya') {
-    if (theme === 'mystery') {
-      return {
-        quote: `I’m calling tonight’s podcast episode "The City Where Only the Explorer Walks." Every resident here loves our home island, ${explorerName}, so we entrust the mysteries of Neo-Horizon entirely to you!`,
-        thought: `Drafting a chronicle entry about the uninhabited Neo-Horizon Cyber-Metropolis.`,
-        emote: 'think',
-        badge: '🎙️ Chronicle Mystery',
-      };
-    }
-    if (theme === 'envoy') {
-      return {
-        quote: `Look at ${explorerName} crossing the Golden Horizon Bridge! Bring back stories from the Nova Synth-Pyramid and the high-altitude Sky-Bridge for our next town broadcast!`,
-        thought: `Recording live commentary as ${explorerName} activates the Golden Horizon Bridge.`,
-        emote: 'cheer',
-        badge: '📖 Explorer’s Legend',
-      };
-    }
-    return {
-      quote: `Two cities, two completely different vibes, one iconic suspension bridge! Gemini City is our warm neighborhood heart, and Neo-Horizon is your futuristic cyber-odyssey, ${explorerName}.`,
-      thought: `Inspired by the contrast between Gemini City’s timber cottages and Neo-Horizon’s neon spires.`,
-      emote: 'clap',
-      badge: '✨ Tale of Two Cities',
-    };
-  }
-
-  // Fallback for any custom user-created AI Resident
-  return {
-    quote: `Seeing the Golden Horizon Bridge stretch across the ocean to Neo-Horizon fills me with wonder, ${explorerName}! Since only the Explorer can visit the Second City, tell us everything you discover over there!`,
-    thought: `Gazing across the Golden Horizon Bridge toward the glowing towers of Neo-Horizon City.`,
-    emote: 'wave',
-    badge: '🌉 Horizon Reflection',
-  };
-}
 
 export const CityViewport3D: React.FC<CityViewport3DProps> = ({
   characters,
@@ -391,6 +269,7 @@ export const CityViewport3D: React.FC<CityViewport3DProps> = ({
   gameHour,
   timePhase,
   weather = 'sunny',
+  weatherIntensity = 'moderate',
   graphicsQuality,
   joystickVector,
   joystickInputRef,
@@ -402,10 +281,12 @@ export const CityViewport3D: React.FC<CityViewport3DProps> = ({
   onPlayerPositionChange,
   onPlayerAutoTargetReached,
   onClearCameraOverride,
-  onTriggerBridgeReflections,
   playerSittingSpot = null,
   onSelectTwoPlaceSpot,
+  onSelectSeat,
   onPlayerStandUp,
+  busControlsRef,
+  onBusStatusUpdate,
   onVehicleTransitEvent,
 }) => {
   const mountRef = useRef<HTMLDivElement | null>(null);
@@ -435,10 +316,6 @@ export const CityViewport3D: React.FC<CityViewport3DProps> = ({
     'gemini_city' | 'suspension_bridge' | 'neo_horizon' | 'shinobi_highway' | 'ninja_village'
   >('gemini_city');
   const [isBridgeHubOpen, setIsBridgeHubOpen] = useState(false);
-  const [bridgeReflectionTheme, setBridgeReflectionTheme] =
-    useState<BridgeReflectionTheme>('architecture');
-  const bridgeReflectionThemeRef = useRef<BridgeReflectionTheme>('architecture');
-  bridgeReflectionThemeRef.current = bridgeReflectionTheme;
   const [fastTravelStatus, setFastTravelStatus] = useState<{
     active: boolean;
     destinationLabel: string;
@@ -461,8 +338,6 @@ export const CityViewport3D: React.FC<CityViewport3DProps> = ({
   const cyberCarLabelRef = useRef<HTMLDivElement | null>(null);
   const busLabelRef = useRef<HTMLDivElement | null>(null);
   const busDepotLabelRef = useRef<HTMLDivElement | null>(null);
-  const cyberStationLabelRef = useRef<HTMLDivElement | null>(null);
-  const jamaicaStationLabelRef = useRef<HTMLDivElement | null>(null);
 
   // Rideable Cyberpunk Supercar ("Cyber-Valkyrie GT") State & 60FPS Refs
   const [isRidingCyberCar, setIsRidingCyberCar] = useState(false);
@@ -492,8 +367,8 @@ export const CityViewport3D: React.FC<CityViewport3DProps> = ({
     trafficLightWait: false,
   });
 
-  const [cyberCarCompanionId, setCyberCarCompanionId] = useState<string | null>('hawa');
-  const cyberCarCompanionIdRef = useRef<string | null>('hawa');
+  const [cyberCarCompanionId, setCyberCarCompanionId] = useState<string | null>(null);
+  const cyberCarCompanionIdRef = useRef<string | null>(null);
   cyberCarCompanionIdRef.current = cyberCarCompanionId;
 
   const [cyberCarDriveMode, setCyberCarDriveMode] = useState<
@@ -515,6 +390,15 @@ export const CityViewport3D: React.FC<CityViewport3DProps> = ({
   const [isRidingBus, setIsRidingBus] = useState(false);
   const isRidingBusRef = useRef(false);
   isRidingBusRef.current = isRidingBus;
+  const boardBusActionRef = useRef<(() => void) | null>(null);
+  const exitBusActionRef = useRef<(() => void) | null>(null);
+
+  // Contextual Proximity Interaction State (benches/chairs, car, bus)
+  const [contextualInteraction, setContextualInteraction] = useState<{
+    type: 'none' | 'seat' | 'car' | 'bus';
+    seatInfo?: (TwoPlaceSeatCoord & { id: string; spotId?: TwoPlaceSpotId }) | null;
+  }>({ type: 'none' });
+  const contextualInteractionKeyRef = useRef<string>('none');
 
   // Bus Engine ON/OFF & Dedicated Bus Parking Depot State (When stopped/parked, bus waits until turned ON!)
   const [isBusEngineOn, setIsBusEngineOn] = useState(true);
@@ -567,11 +451,13 @@ export const CityViewport3D: React.FC<CityViewport3DProps> = ({
   }>({
     passengerIds: [],
     phase: 'driving',
-    stopName: 'Gemini City ↔ Cyber Horizon Loop',
+    stopName: 'Visions City ↔ J-Tech City Loop',
     activeStopId: null,
     nextStopId: 'stop_cafe',
     speedKmh: 44,
   });
+  const busUiStatusRef = useRef(busUiStatus);
+  busUiStatusRef.current = busUiStatus;
   // Start with 0 pre-teleported passengers: NPCs can ONLY get in the bus when physically close (<= 9.5m) to the bus!
   const busPassengersRef = useRef<string[]>([]);
   const triggerBusStopNowRef = useRef<(() => void) | null>(null);
@@ -626,6 +512,9 @@ export const CityViewport3D: React.FC<CityViewport3DProps> = ({
   const weatherRef = useRef<WeatherType>(weather);
   weatherRef.current = weather;
 
+  const weatherIntensityRef = useRef<WeatherIntensity>(weatherIntensity);
+  weatherIntensityRef.current = weatherIntensity;
+
   const qualityRef = useRef<GraphicsQuality>(graphicsQuality);
   qualityRef.current = graphicsQuality;
 
@@ -646,9 +535,10 @@ export const CityViewport3D: React.FC<CityViewport3DProps> = ({
     onPlayerPositionChange,
     onPlayerAutoTargetReached,
     onClearCameraOverride,
-    onTriggerBridgeReflections,
     onSelectTwoPlaceSpot,
+    onSelectSeat,
     onPlayerStandUp,
+    onBusStatusUpdate,
     onVehicleTransitEvent,
   });
   callbacksRef.current = {
@@ -659,9 +549,10 @@ export const CityViewport3D: React.FC<CityViewport3DProps> = ({
     onPlayerPositionChange,
     onPlayerAutoTargetReached,
     onClearCameraOverride,
-    onTriggerBridgeReflections,
     onSelectTwoPlaceSpot,
+    onSelectSeat,
     onPlayerStandUp,
+    onBusStatusUpdate,
     onVehicleTransitEvent,
   };
 
@@ -671,19 +562,39 @@ export const CityViewport3D: React.FC<CityViewport3DProps> = ({
     const dirLight = dirLightRef.current;
     if (!renderer || !dirLight) return;
 
+    const isMobileClient =
+      typeof navigator !== 'undefined' &&
+      (/Mobi|Android|iPhone|iPad|iPod|webOS/i.test(navigator.userAgent) ||
+        (navigator.maxTouchPoints && navigator.maxTouchPoints > 2));
     const dpr = window.devicePixelRatio || 1;
+    const targetDpr = isMobileClient
+      ? graphicsQuality === 'low'
+        ? Math.min(dpr, 1.0)
+        : graphicsQuality === 'medium'
+        ? Math.min(dpr, 1.25)
+        : Math.min(dpr, 1.5)
+      : graphicsQuality === 'low'
+      ? Math.min(dpr, 1.25)
+      : graphicsQuality === 'medium'
+      ? Math.min(dpr, 1.6)
+      : Math.min(dpr, 2.0);
+
+    renderer.setPixelRatio(targetDpr);
     if (graphicsQuality === 'low') {
-      renderer.setPixelRatio(Math.min(dpr, 1.35));
       renderer.shadowMap.enabled = false;
       dirLight.castShadow = false;
-    } else if (graphicsQuality === 'medium') {
-      renderer.setPixelRatio(Math.min(dpr, 1.85));
-      renderer.shadowMap.enabled = true;
-      dirLight.castShadow = true;
     } else {
-      renderer.setPixelRatio(Math.min(dpr, 2.25));
       renderer.shadowMap.enabled = true;
       dirLight.castShadow = true;
+      const shadowRes = isMobileClient
+        ? graphicsQuality === 'high'
+          ? 1024
+          : 768
+        : graphicsQuality === 'high'
+        ? 1536
+        : 1024;
+      dirLight.shadow.mapSize.width = shadowRes;
+      dirLight.shadow.mapSize.height = shadowRes;
     }
     renderer.shadowMap.needsUpdate = true;
   }, [graphicsQuality]);
@@ -710,13 +621,22 @@ export const CityViewport3D: React.FC<CityViewport3DProps> = ({
     });
     rendererRef.current = renderer;
 
+    const isMobileClient =
+      typeof navigator !== 'undefined' &&
+      (/Mobi|Android|iPhone|iPad|iPod|webOS/i.test(navigator.userAgent) ||
+        (navigator.maxTouchPoints && navigator.maxTouchPoints > 2));
     const dpr = window.devicePixelRatio || 1;
-    const initialDpr =
-      qualityRef.current === 'low'
-        ? Math.min(dpr, 1.35)
+    const initialDpr = isMobileClient
+      ? qualityRef.current === 'low'
+        ? Math.min(dpr, 1.0)
         : qualityRef.current === 'medium'
-        ? Math.min(dpr, 1.85)
-        : Math.min(dpr, 2.25);
+        ? Math.min(dpr, 1.25)
+        : Math.min(dpr, 1.5)
+      : qualityRef.current === 'low'
+      ? Math.min(dpr, 1.25)
+      : qualityRef.current === 'medium'
+      ? Math.min(dpr, 1.6)
+      : Math.min(dpr, 2.0);
     renderer.setSize(container.clientWidth, container.clientHeight);
     renderer.setPixelRatio(initialDpr);
     renderer.shadowMap.enabled = qualityRef.current !== 'low';
@@ -786,12 +706,18 @@ export const CityViewport3D: React.FC<CityViewport3DProps> = ({
     dirLightRef.current = dirLight;
     dirLight.position.set(36, 48, 28);
     dirLight.castShadow = qualityRef.current !== 'low';
-    const shadowRes = qualityRef.current === 'high' ? 2048 : 1536;
+    const shadowRes = isMobileClient
+      ? qualityRef.current === 'high'
+        ? 1024
+        : 768
+      : qualityRef.current === 'high'
+      ? 1536
+      : 1024;
     dirLight.shadow.mapSize.width = shadowRes;
     dirLight.shadow.mapSize.height = shadowRes;
     dirLight.shadow.camera.near = 2;
-    dirLight.shadow.camera.far = 185;
-    const shadowBound = 68;
+    dirLight.shadow.camera.far = 160;
+    const shadowBound = isMobileClient ? 44 : 52;
     dirLight.shadow.camera.left = -shadowBound;
     dirLight.shadow.camera.right = shadowBound;
     dirLight.shadow.camera.top = shadowBound;
@@ -856,7 +782,7 @@ export const CityViewport3D: React.FC<CityViewport3DProps> = ({
     const worldGroup = new THREE.Group();
     scene.add(worldGroup);
 
-    // 4A. Deep Seabed Ocean Floor (Spans across Gemini City, Suspension Bridge, Neo-Horizon & Extended 750m Northern Shinobi Region)
+    // 4A. Deep Seabed Ocean Floor (Spans across Visions City, Suspension Bridge, J-Tech City & Extended 750m Northern Shinobi Region)
     const seabedGeo = new THREE.CylinderGeometry(1450, 1450, 2.0, 48);
     const seabedMat = new THREE.MeshStandardMaterial({
       color: '#0369a1',
@@ -1314,7 +1240,7 @@ export const CityViewport3D: React.FC<CityViewport3DProps> = ({
     createRoadSegment(0, 10.5, 66, 3.8, false);
     // South Harbor Promenade connecting Central Plaza to the Harbor Boardwalk Pier
     createRoadSegment(0, 34, 3.4, 44, true);
-    // East Bay Bridge Approach Highway connecting Gemini City to the Golden Horizon Suspension Bridge!
+    // East Bay Bridge Approach Highway connecting Visions City to the Golden Horizon Suspension Bridge!
     createRoadSegment(36.5, 0, 48, 4.6, false);
 
     // Scenic Forest & Coastal Exploration Stone Footpaths
@@ -1977,7 +1903,6 @@ export const CityViewport3D: React.FC<CityViewport3DProps> = ({
       for (const lx of [-0.78, 0.78]) {
         const leg = new THREE.Mesh(new THREE.BoxGeometry(0.1, 0.42, 0.56), ironMat);
         leg.position.set(lx, 0.21, 0);
-        leg.castShadow = true;
         bench.add(leg);
       }
       worldGroup.add(bench);
@@ -2001,7 +1926,7 @@ export const CityViewport3D: React.FC<CityViewport3DProps> = ({
       crystalSpire
     );
 
-    // 6B. Build the 4 Dedicated "Two-Place" Seating Sanctuaries (2 in Gemini City + 2 in Second City / Neo-Horizon)
+    // 6B. Build the 4 Dedicated "Two-Place" Seating Sanctuaries (2 in Visions City + 2 in Second City / J-Tech City)
     // Each Two-Place Spot has a shared 2-person Loveseat Bench (`seatA`, `seatB`), 2 Companion Lounge Chairs (`chairA`, `chairB`)
     // facing a Bistro Table with coffee cups & lantern, plus a floral/sakura pergola arch!
     Object.values(TWO_PLACE_SPOTS).forEach((spot) => {
@@ -2124,7 +2049,6 @@ export const CityViewport3D: React.FC<CityViewport3DProps> = ({
           ironMat
         );
         leg.position.set(side * 0.96, 0.19, 0);
-        leg.castShadow = true;
         twoPlaceBench.add(leg);
 
         const armrest = new THREE.Mesh(
@@ -2132,7 +2056,6 @@ export const CityViewport3D: React.FC<CityViewport3DProps> = ({
           benchFrameMat
         );
         armrest.position.set(side * 1.0, 0.56, 0);
-        armrest.castShadow = true;
         twoPlaceBench.add(armrest);
 
         const armPost = new THREE.Mesh(
@@ -2207,7 +2130,6 @@ export const CityViewport3D: React.FC<CityViewport3DProps> = ({
             benchFrameMat
           );
           cArm.position.set(cSide * 0.34, 0.48, -0.02);
-          cArm.castShadow = true;
           chair.add(cArm);
         }
 
@@ -2316,595 +2238,6 @@ export const CityViewport3D: React.FC<CityViewport3DProps> = ({
       }
       spotGroup.add(archGroup);
     });
-
-    // =======================================================================================
-    // 6C. BUILD PHYSICAL AUDIO STATIONS (CYBER CITY & JAMAICA CITY)
-    // =======================================================================================
-    const stationEqualizerBars: {
-      mesh: THREE.Mesh;
-      baseY: number;
-      maxHeight: number;
-      speed: number;
-      phase: number;
-    }[] = [];
-
-    // ---------------------------------------------------------------------------------------
-    // STATION 1: ⚡ CYBER CITY AUDIO STATION (x: 198, z: 8) in Neo-Horizon Cyber-Core Plaza
-    // ---------------------------------------------------------------------------------------
-    const cyberStationGroup = new THREE.Group();
-    cyberStationGroup.position.set(198, 0, 8);
-    worldGroup.add(cyberStationGroup);
-    addContactShadow(cyberStationGroup, 7.5, 7.5, 0.6);
-
-    // 1A. Metallic Obsidian Circular Terrace Plinth with Cyan Neon Underglow Ring
-    const cyberPlinth = new THREE.Mesh(
-      new THREE.CylinderGeometry(3.6, 3.75, 0.12, 36),
-      new THREE.MeshStandardMaterial({
-        color: '#0f172a',
-        roughness: 0.35,
-        metalness: 0.85,
-      })
-    );
-    cyberPlinth.position.set(0, 0.06, 0);
-    cyberPlinth.userData = { type: 'audio_station', stationId: 'cyber_city_station' };
-    cyberStationGroup.add(cyberPlinth);
-    pickableObjects.push(cyberPlinth);
-
-    const cyberNeonRing = new THREE.Mesh(
-      new THREE.TorusGeometry(3.68, 0.05, 12, 48),
-      new THREE.MeshStandardMaterial({
-        color: '#00f0ff',
-        emissive: '#00f0ff',
-        emissiveIntensity: 1.2,
-      })
-    );
-    cyberNeonRing.rotation.x = Math.PI / 2;
-    cyberNeonRing.position.set(0, 0.12, 0);
-    cyberStationGroup.add(cyberNeonRing);
-
-    // 1B. Modern Cyber Music Console Desk (Chamfered Obsidian with Carbon Deck)
-    const cyberConsole = new THREE.Mesh(
-      new THREE.BoxGeometry(2.3, 0.88, 1.0),
-      new THREE.MeshStandardMaterial({
-        color: '#1e293b',
-        roughness: 0.25,
-        metalness: 0.9,
-      })
-    );
-    cyberConsole.position.set(0, 0.52, 0);
-    cyberConsole.castShadow = true;
-    cyberConsole.userData = { type: 'audio_station', stationId: 'cyber_city_station' };
-    cyberStationGroup.add(cyberConsole);
-    pickableObjects.push(cyberConsole);
-
-    // Glowing Cyan Trim on Console Edge
-    const cyberConsoleTrim = new THREE.Mesh(
-      new THREE.BoxGeometry(2.34, 0.04, 1.04),
-      new THREE.MeshStandardMaterial({
-        color: '#00f0ff',
-        emissive: '#00f0ff',
-        emissiveIntensity: 0.8,
-      })
-    );
-    cyberConsoleTrim.position.set(0, 0.96, 0);
-    cyberStationGroup.add(cyberConsoleTrim);
-
-    // Twin Turntable Jog Platters
-    for (const jx of [-0.68, 0.68]) {
-      const platter = new THREE.Mesh(
-        new THREE.CylinderGeometry(0.3, 0.3, 0.05, 24),
-        new THREE.MeshStandardMaterial({
-          color: '#090d16',
-          roughness: 0.15,
-          metalness: 0.95,
-        })
-      );
-      platter.position.set(jx, 0.98, 0.05);
-      cyberStationGroup.add(platter);
-
-      const platterRing = new THREE.Mesh(
-        new THREE.TorusGeometry(0.29, 0.02, 8, 24),
-        new THREE.MeshStandardMaterial({
-          color: '#38bdf8',
-          emissive: '#38bdf8',
-          emissiveIntensity: 0.9,
-        })
-      );
-      platterRing.rotation.x = Math.PI / 2;
-      platterRing.position.set(jx, 1.01, 0.05);
-      cyberStationGroup.add(platterRing);
-    }
-
-    // Central Mixer Controls (Tactile Knobs & Faders)
-    for (let fIdx = -0.18; fIdx <= 0.18; fIdx += 0.12) {
-      const fader = new THREE.Mesh(
-        new THREE.BoxGeometry(0.04, 0.03, 0.22),
-        new THREE.MeshStandardMaterial({ color: '#f43f5e', emissive: '#f43f5e', emissiveIntensity: 0.5 })
-      );
-      fader.position.set(fIdx, 0.98, 0.06);
-      cyberStationGroup.add(fader);
-    }
-
-    // Angled Holographic Equalizer Screen & Subtle Animated Bars
-    const cyberEqScreen = new THREE.Mesh(
-      new THREE.BoxGeometry(1.35, 0.44, 0.04),
-      new THREE.MeshStandardMaterial({
-        color: '#020617',
-        roughness: 0.1,
-        metalness: 0.7,
-        emissive: '#082f49',
-        emissiveIntensity: 0.3,
-      })
-    );
-    cyberEqScreen.position.set(0, 1.25, -0.32);
-    cyberEqScreen.rotation.x = -0.25;
-    cyberStationGroup.add(cyberEqScreen);
-
-    // 7 Animated Equalizer Bars on Screen
-    const cyberEqBarColors = ['#00f0ff', '#38bdf8', '#818cf8', '#c084fc', '#e879f9', '#f43f5e', '#00f0ff'];
-    for (let bIdx = 0; bIdx < 7; bIdx++) {
-      const bx = -0.48 + bIdx * 0.16;
-      const barMesh = new THREE.Mesh(
-        new THREE.BoxGeometry(0.1, 0.1, 0.03),
-        new THREE.MeshStandardMaterial({
-          color: cyberEqBarColors[bIdx],
-          emissive: cyberEqBarColors[bIdx],
-          emissiveIntensity: 1.0,
-        })
-      );
-      barMesh.position.set(bx, 1.25, -0.29);
-      barMesh.rotation.x = -0.25;
-      cyberStationGroup.add(barMesh);
-
-      stationEqualizerBars.push({
-        mesh: barMesh,
-        baseY: 1.25,
-        maxHeight: 0.28,
-        speed: 2.8 + (bIdx % 3) * 1.2,
-        phase: bIdx * 0.9,
-      });
-    }
-
-    // 1C. Dual Cyber Tower Speakers (Left & Right)
-    for (const sx of [-2.05, 2.05]) {
-      const speakerTower = new THREE.Mesh(
-        new THREE.BoxGeometry(0.55, 1.95, 0.55),
-        new THREE.MeshStandardMaterial({
-          color: '#0f172a',
-          roughness: 0.3,
-          metalness: 0.8,
-        })
-      );
-      speakerTower.position.set(sx, 0.98, -0.15);
-      speakerTower.castShadow = true;
-      cyberStationGroup.add(speakerTower);
-
-      // Vertical Glowing Neon Acoustic Strips
-      const neonStrip = new THREE.Mesh(
-        new THREE.BoxGeometry(0.04, 1.75, 0.56),
-        new THREE.MeshStandardMaterial({
-          color: '#00f0ff',
-          emissive: '#00f0ff',
-          emissiveIntensity: 1.1,
-        })
-      );
-      neonStrip.position.set(sx + (sx > 0 ? -0.27 : 0.27), 0.98, -0.15);
-      cyberStationGroup.add(neonStrip);
-
-      // Dual Subwoofer Cones on front face
-      for (const sy of [0.55, 1.35]) {
-        const cone = new THREE.Mesh(
-          new THREE.CylinderGeometry(0.18, 0.12, 0.06, 16),
-          new THREE.MeshStandardMaterial({
-            color: '#1e293b',
-            roughness: 0.4,
-            metalness: 0.7,
-            emissive: '#0284c7',
-            emissiveIntensity: 0.25,
-          })
-        );
-        cone.rotation.x = Math.PI / 2;
-        cone.position.set(sx, sy, 0.14);
-        cyberStationGroup.add(cone);
-      }
-    }
-
-    // 1D. Overhead Holographic Station Canopy & Sign
-    for (const px of [-1.15, 1.15]) {
-      const pylon = new THREE.Mesh(
-        new THREE.CylinderGeometry(0.06, 0.07, 2.45, 12),
-        new THREE.MeshStandardMaterial({ color: '#334155', metalness: 0.9, roughness: 0.2 })
-      );
-      pylon.position.set(px, 1.25, -0.42);
-      cyberStationGroup.add(pylon);
-    }
-    const cyberSignBeam = new THREE.Mesh(
-      new THREE.BoxGeometry(2.65, 0.28, 0.08),
-      new THREE.MeshStandardMaterial({
-        color: '#0284c7',
-        emissive: '#00f0ff',
-        emissiveIntensity: 0.75,
-        roughness: 0.2,
-      })
-    );
-    cyberSignBeam.position.set(0, 2.48, -0.42);
-    cyberSignBeam.userData = { type: 'audio_station', stationId: 'cyber_city_station' };
-    cyberStationGroup.add(cyberSignBeam);
-    pickableObjects.push(cyberSignBeam);
-
-    // 1E. Physical Relaxation & Listening Area in front of Console (x: 198, z: 10.2)
-    // 2 Cyber Lounge Armchairs angled toward the music station
-    for (const [cx, cz, rotY] of [
-      [-1.25, 2.2, 0.2],
-      [1.25, 2.2, -0.2],
-    ]) {
-      const chairGroup = new THREE.Group();
-      chairGroup.position.set(cx, 0, cz);
-      chairGroup.rotation.y = rotY;
-      cyberStationGroup.add(chairGroup);
-
-      const seatPad = new THREE.Mesh(
-        new THREE.BoxGeometry(0.8, 0.15, 0.8),
-        new THREE.MeshStandardMaterial({ color: '#1e293b', roughness: 0.35, metalness: 0.7 })
-      );
-      seatPad.position.set(0, 0.35, 0);
-      seatPad.castShadow = true;
-      chairGroup.add(seatPad);
-      seatPad.userData = {
-        type: 'audio_station_chair',
-        chairTarget: { x: 198 + cx, z: 8 + cz },
-      };
-      pickableObjects.push(seatPad);
-
-      const backRest = new THREE.Mesh(
-        new THREE.BoxGeometry(0.8, 0.7, 0.12),
-        new THREE.MeshStandardMaterial({
-          color: '#0f172a',
-          roughness: 0.35,
-          metalness: 0.8,
-        })
-      );
-      backRest.position.set(0, 0.72, 0.38);
-      backRest.rotation.x = -0.12;
-      backRest.castShadow = true;
-      chairGroup.add(backRest);
-      backRest.userData = {
-        type: 'audio_station_chair',
-        chairTarget: { x: 198 + cx, z: 8 + cz },
-      };
-      pickableObjects.push(backRest);
-
-      // Glowing Neon Accent along the back of the chair
-      const chairNeon = new THREE.Mesh(
-        new THREE.BoxGeometry(0.76, 0.04, 0.04),
-        new THREE.MeshStandardMaterial({ color: '#00f0ff', emissive: '#00f0ff', emissiveIntensity: 0.9 })
-      );
-      chairNeon.position.set(0, 1.05, 0.42);
-      chairGroup.add(chairNeon);
-    }
-
-    // Glass & Chrome Cocktail Table with Glowing Cyber Prism
-    const cyberTable = new THREE.Mesh(
-      new THREE.CylinderGeometry(0.48, 0.48, 0.06, 24),
-      new THREE.MeshStandardMaterial({ color: '#082f49', metalness: 0.6, roughness: 0.1, transparent: true, opacity: 0.85 })
-    );
-    cyberTable.position.set(0, 0.38, 2.2);
-    cyberStationGroup.add(cyberTable);
-
-    const cyberTableLeg = new THREE.Mesh(
-      new THREE.CylinderGeometry(0.06, 0.16, 0.38, 16),
-      new THREE.MeshStandardMaterial({ color: '#334155', metalness: 0.9, roughness: 0.2 })
-    );
-    cyberTableLeg.position.set(0, 0.19, 2.2);
-    cyberStationGroup.add(cyberTableLeg);
-
-    const cyberPrism = new THREE.Mesh(
-      new THREE.OctahedronGeometry(0.12, 0),
-      new THREE.MeshStandardMaterial({ color: '#38bdf8', emissive: '#00f0ff', emissiveIntensity: 1.0 })
-    );
-    cyberPrism.position.set(0, 0.54, 2.2);
-    cyberStationGroup.add(cyberPrism);
-
-    // Decorative Holographic Planter Box with Crystal Flora
-    const cyberPlanter = new THREE.Mesh(
-      new THREE.BoxGeometry(0.65, 0.35, 0.65),
-      new THREE.MeshStandardMaterial({ color: '#1e293b', roughness: 0.4, metalness: 0.8 })
-    );
-    cyberPlanter.position.set(2.4, 0.18, 1.8);
-    cyberStationGroup.add(cyberPlanter);
-
-    const crystalFlora = new THREE.Mesh(
-      new THREE.IcosahedronGeometry(0.28, 1),
-      new THREE.MeshStandardMaterial({ color: '#a855f7', emissive: '#c084fc', emissiveIntensity: 0.85 })
-    );
-    crystalFlora.position.set(2.4, 0.52, 1.8);
-    cyberStationGroup.add(crystalFlora);
-
-    // ---------------------------------------------------------------------------------------
-    // STATION 2: 🌴 JAMAICA CITY AUDIO STATION (x: -8, z: 6) in Central Starlight Park
-    // ---------------------------------------------------------------------------------------
-    const jamaicaStationGroup = new THREE.Group();
-    jamaicaStationGroup.position.set(-8, 0, 6);
-    worldGroup.add(jamaicaStationGroup);
-    addContactShadow(jamaicaStationGroup, 7.5, 7.5, 0.6);
-
-    // 2A. Warm Teak Wood Circular Terrace Plinth with Golden Brass Rim
-    const jamaicaPlinth = new THREE.Mesh(
-      new THREE.CylinderGeometry(3.6, 3.75, 0.12, 36),
-      new THREE.MeshStandardMaterial({
-        map: woodDeckTex,
-        color: '#78350f',
-        roughness: 0.55,
-        metalness: 0.15,
-      })
-    );
-    jamaicaPlinth.position.set(0, 0.06, 0);
-    jamaicaPlinth.userData = { type: 'audio_station', stationId: 'jamaica_city_station' };
-    jamaicaStationGroup.add(jamaicaPlinth);
-    pickableObjects.push(jamaicaPlinth);
-
-    const jamaicaBrassRim = new THREE.Mesh(
-      new THREE.TorusGeometry(3.68, 0.05, 12, 48),
-      new THREE.MeshStandardMaterial({
-        color: '#fbbf24',
-        emissive: '#d97706',
-        emissiveIntensity: 0.5,
-        metalness: 0.85,
-        roughness: 0.25,
-      })
-    );
-    jamaicaBrassRim.rotation.x = Math.PI / 2;
-    jamaicaBrassRim.position.set(0, 0.12, 0);
-    jamaicaStationGroup.add(jamaicaBrassRim);
-
-    // 2B. Acoustic Teak Wood DJ Workstation Console with Golden Brass Corner Brackets
-    const jamaicaConsole = new THREE.Mesh(
-      new THREE.BoxGeometry(2.3, 0.88, 1.0),
-      new THREE.MeshStandardMaterial({
-        map: woodDeckTex,
-        color: '#92400e',
-        roughness: 0.45,
-        metalness: 0.2,
-      })
-    );
-    jamaicaConsole.position.set(0, 0.52, 0);
-    jamaicaConsole.castShadow = true;
-    jamaicaConsole.userData = { type: 'audio_station', stationId: 'jamaica_city_station' };
-    jamaicaStationGroup.add(jamaicaConsole);
-    pickableObjects.push(jamaicaConsole);
-
-    // Warm Golden Brass Console Trim
-    const jamaicaConsoleTrim = new THREE.Mesh(
-      new THREE.BoxGeometry(2.34, 0.04, 1.04),
-      new THREE.MeshStandardMaterial({
-        color: '#fbbf24',
-        emissive: '#f59e0b',
-        emissiveIntensity: 0.45,
-        metalness: 0.8,
-        roughness: 0.3,
-      })
-    );
-    jamaicaConsoleTrim.position.set(0, 0.96, 0);
-    jamaicaStationGroup.add(jamaicaConsoleTrim);
-
-    // Vintage Vinyl Turntables with Golden Center Labels & Tone Arms
-    for (const jx of [-0.68, 0.68]) {
-      const turntable = new THREE.Mesh(
-        new THREE.CylinderGeometry(0.31, 0.31, 0.05, 24),
-        new THREE.MeshStandardMaterial({
-          color: '#1c1917',
-          roughness: 0.2,
-          metalness: 0.3,
-        })
-      );
-      turntable.position.set(jx, 0.98, 0.05);
-      jamaicaStationGroup.add(turntable);
-
-      // Gold Center Label
-      const goldLabel = new THREE.Mesh(
-        new THREE.CylinderGeometry(0.1, 0.1, 0.06, 16),
-        new THREE.MeshStandardMaterial({
-          color: '#fbbf24',
-          emissive: '#d97706',
-          emissiveIntensity: 0.4,
-          metalness: 0.8,
-        })
-      );
-      goldLabel.position.set(jx, 0.99, 0.05);
-      jamaicaStationGroup.add(goldLabel);
-
-      // Tone Arm
-      const toneArm = new THREE.Mesh(
-        new THREE.CylinderGeometry(0.015, 0.015, 0.26, 8),
-        new THREE.MeshStandardMaterial({ color: '#fbbf24', metalness: 0.9, roughness: 0.2 })
-      );
-      toneArm.rotation.z = Math.PI / 2.8;
-      toneArm.position.set(jx + 0.26, 1.02, -0.06);
-      jamaicaStationGroup.add(toneArm);
-    }
-
-    // Analog Wood-Framed Warm Equalizer Display & 7 Animated Bars
-    const jamaicaEqScreen = new THREE.Mesh(
-      new THREE.BoxGeometry(1.35, 0.44, 0.04),
-      new THREE.MeshStandardMaterial({
-        color: '#1c1917',
-        roughness: 0.3,
-        emissive: '#451a03',
-        emissiveIntensity: 0.35,
-      })
-    );
-    jamaicaEqScreen.position.set(0, 1.25, -0.32);
-    jamaicaEqScreen.rotation.x = -0.25;
-    jamaicaStationGroup.add(jamaicaEqScreen);
-
-    // 7 Warm Golden/Amber Equalizer Bars
-    const jamaicaEqBarColors = ['#f59e0b', '#fbbf24', '#fde047', '#34d399', '#fde047', '#fbbf24', '#f59e0b'];
-    for (let bIdx = 0; bIdx < 7; bIdx++) {
-      const bx = -0.48 + bIdx * 0.16;
-      const barMesh = new THREE.Mesh(
-        new THREE.BoxGeometry(0.1, 0.1, 0.03),
-        new THREE.MeshStandardMaterial({
-          color: jamaicaEqBarColors[bIdx],
-          emissive: jamaicaEqBarColors[bIdx],
-          emissiveIntensity: 0.95,
-        })
-      );
-      barMesh.position.set(bx, 1.25, -0.29);
-      barMesh.rotation.x = -0.25;
-      jamaicaStationGroup.add(barMesh);
-
-      stationEqualizerBars.push({
-        mesh: barMesh,
-        baseY: 1.25,
-        maxHeight: 0.28,
-        speed: 2.4 + (bIdx % 3) * 1.1,
-        phase: bIdx * 0.8 + 1.2,
-      });
-    }
-
-    // 2C. Dual Studio Monitor Tower Speakers (Handcrafted Wood Cabinets)
-    for (const sx of [-2.05, 2.05]) {
-      const woodSpeaker = new THREE.Mesh(
-        new THREE.BoxGeometry(0.55, 1.85, 0.55),
-        new THREE.MeshStandardMaterial({
-          map: woodDeckTex,
-          color: '#5c2b09',
-          roughness: 0.5,
-          metalness: 0.1,
-        })
-      );
-      woodSpeaker.position.set(sx, 0.93, -0.15);
-      woodSpeaker.castShadow = true;
-      jamaicaStationGroup.add(woodSpeaker);
-
-      // Gold acoustic driver cones
-      for (const sy of [0.55, 1.3]) {
-        const goldCone = new THREE.Mesh(
-          new THREE.CylinderGeometry(0.19, 0.13, 0.06, 16),
-          new THREE.MeshStandardMaterial({
-            color: '#fbbf24',
-            emissive: '#b45309',
-            emissiveIntensity: 0.35,
-            metalness: 0.75,
-            roughness: 0.3,
-          })
-        );
-        goldCone.rotation.x = Math.PI / 2;
-        goldCone.position.set(sx, sy, 0.14);
-        jamaicaStationGroup.add(goldCone);
-      }
-    }
-
-    // 2D. Carved Teak Wood Overhead Station Sign
-    for (const px of [-1.15, 1.15]) {
-      const brassPole = new THREE.Mesh(
-        new THREE.CylinderGeometry(0.06, 0.07, 2.45, 12),
-        new THREE.MeshStandardMaterial({ color: '#d97706', metalness: 0.8, roughness: 0.3 })
-      );
-      brassPole.position.set(px, 1.25, -0.42);
-      jamaicaStationGroup.add(brassPole);
-    }
-    const jamaicaSignBeam = new THREE.Mesh(
-      new THREE.BoxGeometry(2.65, 0.28, 0.08),
-      new THREE.MeshStandardMaterial({
-        map: woodDeckTex,
-        color: '#b45309',
-        roughness: 0.4,
-        emissive: '#78350f',
-        emissiveIntensity: 0.4,
-      })
-    );
-    jamaicaSignBeam.position.set(0, 2.48, -0.42);
-    jamaicaSignBeam.userData = { type: 'audio_station', stationId: 'jamaica_city_station' };
-    jamaicaStationGroup.add(jamaicaSignBeam);
-    pickableObjects.push(jamaicaSignBeam);
-
-    // 2E. Physical Relaxation & Listening Area in front of Console (x: -8, z: 8.2)
-    // 2 Cozy Teak Lounge Armchairs with plush cushions
-    for (const [cx, cz, rotY] of [
-      [-1.25, 2.2, 0.2],
-      [1.25, 2.2, -0.2],
-    ]) {
-      const chairGroup = new THREE.Group();
-      chairGroup.position.set(cx, 0, cz);
-      chairGroup.rotation.y = rotY;
-      jamaicaStationGroup.add(chairGroup);
-
-      const seatPad = new THREE.Mesh(
-        new THREE.BoxGeometry(0.8, 0.15, 0.8),
-        new THREE.MeshStandardMaterial({ color: '#fef3c7', roughness: 0.7, metalness: 0.05 })
-      );
-      seatPad.position.set(0, 0.35, 0);
-      seatPad.castShadow = true;
-      chairGroup.add(seatPad);
-      seatPad.userData = {
-        type: 'audio_station_chair',
-        chairTarget: { x: -8 + cx, z: 6 + cz },
-      };
-      pickableObjects.push(seatPad);
-
-      const chairFrame = new THREE.Mesh(
-        new THREE.BoxGeometry(0.86, 0.1, 0.86),
-        new THREE.MeshStandardMaterial({ map: woodDeckTex, color: '#78350f', roughness: 0.5 })
-      );
-      chairFrame.position.set(0, 0.25, 0);
-      chairGroup.add(chairFrame);
-
-      const backRest = new THREE.Mesh(
-        new THREE.BoxGeometry(0.8, 0.7, 0.12),
-        new THREE.MeshStandardMaterial({
-          map: woodDeckTex,
-          color: '#78350f',
-          roughness: 0.5,
-        })
-      );
-      backRest.position.set(0, 0.72, 0.38);
-      backRest.rotation.x = -0.12;
-      backRest.castShadow = true;
-      chairGroup.add(backRest);
-      backRest.userData = {
-        type: 'audio_station_chair',
-        chairTarget: { x: -8 + cx, z: 6 + cz },
-      };
-      pickableObjects.push(backRest);
-    }
-
-    // Low Teak Coffee Table with Tropical Drink & Ambient Candle Lantern
-    const jamaicaTable = new THREE.Mesh(
-      new THREE.CylinderGeometry(0.48, 0.48, 0.06, 24),
-      new THREE.MeshStandardMaterial({ map: woodDeckTex, color: '#92400e', roughness: 0.5 })
-    );
-    jamaicaTable.position.set(0, 0.38, 2.2);
-    jamaicaStationGroup.add(jamaicaTable);
-
-    const jamaicaTableLeg = new THREE.Mesh(
-      new THREE.CylinderGeometry(0.06, 0.14, 0.38, 16),
-      new THREE.MeshStandardMaterial({ color: '#78350f', roughness: 0.6 })
-    );
-    jamaicaTableLeg.position.set(0, 0.19, 2.2);
-    jamaicaStationGroup.add(jamaicaTableLeg);
-
-    const lanternGlobe = new THREE.Mesh(
-      new THREE.SphereGeometry(0.12, 12, 12),
-      new THREE.MeshStandardMaterial({ color: '#fef08a', emissive: '#f59e0b', emissiveIntensity: 1.0 })
-    );
-    lanternGlobe.position.set(0, 0.52, 2.2);
-    jamaicaStationGroup.add(lanternGlobe);
-
-    // Terracotta Planters with Lush Tropical Green Palms / Ferns
-    const jamaicaPlanter = new THREE.Mesh(
-      new THREE.CylinderGeometry(0.34, 0.24, 0.44, 16),
-      new THREE.MeshStandardMaterial({ color: '#c2410c', roughness: 0.75 })
-    );
-    jamaicaPlanter.position.set(2.4, 0.22, 1.8);
-    jamaicaStationGroup.add(jamaicaPlanter);
-
-    const palmBush = new THREE.Mesh(
-      new THREE.DodecahedronGeometry(0.38, 1),
-      new THREE.MeshStandardMaterial({ color: '#15803d', roughness: 0.65 })
-    );
-    palmBush.position.set(2.4, 0.62, 1.8);
-    jamaicaStationGroup.add(palmBush);
 
     const createDetailedBuilding = (b: BuildingInfo) => {
       if (b.id === 'park' || b.id === 'neo_plaza') return;
@@ -4200,6 +3533,9 @@ export const CityViewport3D: React.FC<CityViewport3DProps> = ({
       tree.scale.setScalar(scale);
       addContactShadow(tree, 3.8, 3.8, 0.42);
 
+      const distFromCenter = Math.hypot(tx, tz);
+      const isInnerTree = distFromCenter <= 38;
+
       if (species === 'pine') {
         // Realistic Sculpted 6-Tier Evergreen Spruce / Pine Tree (🎄) with Root Buttresses, Textured Bark & Layered Needle Boughs
         const trunk = new THREE.Mesh(
@@ -4207,7 +3543,7 @@ export const CityViewport3D: React.FC<CityViewport3DProps> = ({
           pineBarkMat
         );
         trunk.position.y = 1.18;
-        trunk.castShadow = true;
+        trunk.castShadow = isInnerTree;
         trunk.receiveShadow = true;
         tree.add(trunk);
 
@@ -4239,7 +3575,7 @@ export const CityViewport3D: React.FC<CityViewport3DProps> = ({
           );
           cone.position.y = coneY;
           cone.rotation.y = tIdx * 0.42;
-          cone.castShadow = true;
+          cone.castShadow = isInnerTree && tIdx >= 3;
           cone.receiveShadow = true;
           tree.add(cone);
         });
@@ -4265,7 +3601,7 @@ export const CityViewport3D: React.FC<CityViewport3DProps> = ({
           barkMat
         );
         trunk.position.y = 1.02;
-        trunk.castShadow = true;
+        trunk.castShadow = isInnerTree;
         trunk.receiveShadow = true;
         tree.add(trunk);
 
@@ -4295,7 +3631,6 @@ export const CityViewport3D: React.FC<CityViewport3DProps> = ({
           );
           limb.position.set(bx, 1.82, bz);
           limb.rotation.set(rotX, 0, rotZ);
-          limb.castShadow = true;
           tree.add(limb);
         }
 
@@ -4317,7 +3652,7 @@ export const CityViewport3D: React.FC<CityViewport3DProps> = ({
           );
           foliage.position.set(cx, cy, cz);
           foliage.scale.set(1.16, 0.88, 1.16);
-          foliage.castShadow = true;
+          foliage.castShadow = isInnerTree && (cIdx === 0 || cr > 1.1);
           foliage.receiveShadow = true;
           tree.add(foliage);
         });
@@ -4331,7 +3666,6 @@ export const CityViewport3D: React.FC<CityViewport3DProps> = ({
         );
         bush.position.set(0.65, 0.32, 0.45);
         bush.scale.set(1.2, 0.75, 1.1);
-        bush.castShadow = true;
         tree.add(bush);
       }
 
@@ -4770,12 +4104,113 @@ export const CityViewport3D: React.FC<CityViewport3DProps> = ({
       }
     }
 
-    // --- PART 2: SECOND CITY — "NEO-HORIZON CYBER-METROPOLIS" (🏙️ Center: x = 198, z = 0, Radius = 60m) ---
+    // --- WELCOME MONUMENTS & DIRECT J-TECH CITY TO KONOHA BRIDGE ---
+    const createBannerTex = (title: string, sub: string, bg: string, border: string, text: string) => {
+      const cvs = document.createElement('canvas');
+      cvs.width = 1024; cvs.height = 320;
+      const ctx = cvs.getContext('2d')!;
+      ctx.fillStyle = bg; ctx.fillRect(0, 0, 1024, 320);
+      ctx.strokeStyle = border; ctx.lineWidth = 14; ctx.strokeRect(10, 10, 1004, 300);
+      ctx.fillStyle = text; ctx.font = 'bold 52px system-ui, sans-serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+      ctx.fillText(title, 512, 110);
+      ctx.fillStyle = border; ctx.font = 'bold 26px system-ui, sans-serif';
+      ctx.fillText(sub, 512, 220);
+      const tx = new THREE.CanvasTexture(cvs);
+      tx.colorSpace = THREE.SRGBColorSpace;
+      tx.needsUpdate = true;
+      return tx;
+    };
+
+    // 1. Visions City Welcome Monument (at x = 0, z = 16, facing south)
+    const visionsBannerGroup = new THREE.Group();
+    visionsBannerGroup.position.set(0, 0, 16);
+    const vMat = new THREE.MeshBasicMaterial({ map: createBannerTex('WELCOME TO VISIONS CITY', 'A creative living world of innovation, arts & bright ideas', '#FFF3E2', '#B93829', '#1E293B') });
+    const vBoard = new THREE.Mesh(new THREE.BoxGeometry(10.5, 3.2, 0.3), vMat);
+    vBoard.position.y = 6.8; vBoard.castShadow = true;
+    visionsBannerGroup.add(vBoard);
+    for (const px of [-5.2, 5.2]) {
+      const pillar = new THREE.Mesh(new THREE.BoxGeometry(0.5, 7.5, 0.5), bridgeConcreteMat);
+      pillar.position.set(px, 3.75, 0); pillar.castShadow = true;
+      visionsBannerGroup.add(pillar);
+    }
+    bridgeAndSecondCityGroup.add(visionsBannerGroup);
+
+    // 2. Konoha Welcome Monument (at x = 0, z = -135, facing south)
+    const konohaBannerGroup = new THREE.Group();
+    konohaBannerGroup.position.set(0, 0, -135);
+    const kMat = new THREE.MeshBasicMaterial({ map: createBannerTex('WELCOME TO KONOHA', 'Peaceful shinobi village of brave heroes, sacred Hokage faces & cherry blossoms', '#14532d', '#fbbf24', '#fef3c7') });
+    const kBoard = new THREE.Mesh(new THREE.BoxGeometry(10.5, 3.2, 0.3), kMat);
+    kBoard.position.y = 6.8; kBoard.castShadow = true;
+    konohaBannerGroup.add(kBoard);
+    for (const px of [-5.2, 5.2]) {
+      const pillar = new THREE.Mesh(new THREE.BoxGeometry(0.5, 7.5, 0.5), bridgeDarkSteelMat);
+      pillar.position.set(px, 3.75, 0); pillar.castShadow = true;
+      konohaBannerGroup.add(pillar);
+    }
+    bridgeAndSecondCityGroup.add(konohaBannerGroup);
+
+    // --- DIRECT BRIDGE BETWEEN J-TECH CITY AND KONOHA ---
+    const jTechKonohaBridgeGroup = new THREE.Group();
+    const startX = 198, startZ = -15;
+    const endX = 0, endZ = -720;
+    const directLen = Math.hypot(endX - startX, endZ - startX);
+    const directAngle = Math.atan2(endZ - startZ, endX - startX);
+
+    const bridgeDeckMat = new THREE.MeshStandardMaterial({ color: '#1e293b', roughness: 0.4, metalness: 0.6 });
+    const directRoadMat = new THREE.MeshStandardMaterial({ color: '#334155', roughness: 0.6 });
+
+    const directDeck = new THREE.Mesh(
+      new THREE.BoxGeometry(directLen, 0.5, 7.5),
+      bridgeDeckMat
+    );
+    directDeck.position.set((startX + endX) * 0.5, 0.25, (startZ + endZ) * 0.5);
+    directDeck.rotation.y = -directAngle;
+    directDeck.castShadow = true; directDeck.receiveShadow = true;
+    jTechKonohaBridgeGroup.add(directDeck);
+
+    const directRoadway = new THREE.Mesh(
+      new THREE.BoxGeometry(directLen, 0.12, 5.8),
+      directRoadMat
+    );
+    directRoadway.position.set((startX + endX) * 0.5, 0.52, (startZ + endZ) * 0.5);
+    directRoadway.rotation.y = -directAngle;
+    directRoadway.receiveShadow = true;
+    jTechKonohaBridgeGroup.add(directRoadway);
+
+    for (let d = 35; d < directLen - 30; d += 70) {
+      const px = startX + Math.cos(directAngle) * d;
+      const pz = startZ + Math.sin(directAngle) * d;
+      const pier = new THREE.Mesh(
+        new THREE.BoxGeometry(3.5, 8.0, 3.5),
+        bridgeConcreteMat
+      );
+      pier.position.set(px, -3.5, pz);
+      pier.castShadow = true; pier.receiveShadow = true;
+      jTechKonohaBridgeGroup.add(pier);
+    }
+    bridgeAndSecondCityGroup.add(jTechKonohaBridgeGroup);
+
+    // --- PART 2: SECOND CITY — "J-TECH CITY" (🏙️ Center: x = 198, z = 0, Radius = 60m) ---
     // Uninhabited Explorer-Only Futuristic City with Neon-Glass Skyscrapers, Bio-Dome & Anti-Gravity Plaza!
     const secondCityX = 198;
     const secondCityGroup = new THREE.Group();
     secondCityGroup.position.set(secondCityX, 0, 0);
     bridgeAndSecondCityGroup.add(secondCityGroup);
+
+    // 3. J-Tech City Welcome Monument (inside secondCityGroup at x = -32, z = 0, facing west)
+    const jtechBannerGroup = new THREE.Group();
+    jtechBannerGroup.position.set(-32, 0, 0);
+    jtechBannerGroup.rotation.y = Math.PI / 2;
+    const jMat = new THREE.MeshBasicMaterial({ map: createBannerTex('WELCOME TO J-TECH CITY', 'Metropolis of advanced cybernetics, autonomous hover-tech & neon skyscrapers', '#0f172a', '#38bdf8', '#f8fafc') });
+    const jBoard = new THREE.Mesh(new THREE.BoxGeometry(10.5, 3.2, 0.3), jMat);
+    jBoard.position.y = 6.8; jBoard.castShadow = true;
+    jtechBannerGroup.add(jBoard);
+    for (const px of [-5.2, 5.2]) {
+      const pillar = new THREE.Mesh(new THREE.BoxGeometry(0.5, 7.5, 0.5), bridgeSteelMat);
+      pillar.position.set(px, 3.75, 0); pillar.castShadow = true;
+      jtechBannerGroup.add(pillar);
+    }
+    secondCityGroup.add(jtechBannerGroup);
 
     // 1. Coastal Granite & Limestone Submarine Island Foundation for Second City
     const neoBedrockMat = new THREE.MeshStandardMaterial({
@@ -4960,7 +4395,7 @@ export const CityViewport3D: React.FC<CityViewport3DProps> = ({
     secondCityGroup.add(coreCrystal);
     neoSpinningObjects.push({ mesh: coreCrystal, speedY: 2.1, baseY: 3.6, bobAmp: 0.32 });
 
-    // 3. Futuristic Skyscrapers & Architectural Landmarks of Neo-Horizon City (Explorer-Only 🏙️)
+    // 3. Futuristic Skyscrapers & Architectural Landmarks of J-Tech City (Explorer-Only 🏙️)
     const neoGlassDarkMat = new THREE.MeshStandardMaterial({
       map: glassCurtainTex,
       color: '#e0f2fe',
@@ -5213,7 +4648,7 @@ export const CityViewport3D: React.FC<CityViewport3DProps> = ({
     eastOverlookArch.position.set(54, 0.2, 0);
     secondCityGroup.add(eastOverlookArch);
 
-    // 4. Bioluminescent Evergreen Pines (🎄), Crystal-Sakura & Botanical Trees across Neo-Horizon City
+    // 4. Bioluminescent Evergreen Pines (🎄), Crystal-Sakura & Botanical Trees across J-Tech City
     const neoTreeCoords: [number, number, number][] = [
       [-14, -12, 1.15],
       [14, -12, 1.15],
@@ -5284,7 +4719,7 @@ export const CityViewport3D: React.FC<CityViewport3DProps> = ({
       forestTrees.push(nTree);
     });
 
-    // Futuristic Hydro-Yacht Sailboats (⛵) floating off the Neo-Horizon Coast & under the Suspension Bridge
+    // Futuristic Hydro-Yacht Sailboats (⛵) floating off the J-Tech City Coast & under the Suspension Bridge
     const neoBoatCoords: [number, number, number, string][] = [
       [99, -0.76, -24, '#22d3ee'],
       [99, -0.76, 26, '#ec4899'],
@@ -5343,7 +4778,7 @@ export const CityViewport3D: React.FC<CityViewport3DProps> = ({
 
     // 5. Autonomous Inter-City Cyberpunk Supercar ("Cyber-Valkyrie GT" / Dream Cruiser 🚗)
     //    Built with local +Z as Forward Nose, -Z as Rear Spoiler/Diffuser, ±X as Left/Right Wheels
-    //    Parked initially at (10.5, 0.05, 5.2) in Gemini City so Player can easily sit inside!
+    //    Parked initially at (10.5, 0.05, 5.2) in Visions City so Player can easily sit inside!
     const dreamCruiserGroup = new THREE.Group();
     dreamCruiserGroup.position.set(10.5, 0.05, 5.2);
     dreamCruiserGroup.rotation.y = 0;
@@ -5864,7 +5299,7 @@ export const CityViewport3D: React.FC<CityViewport3DProps> = ({
     carChassisGroup.add(cruiserBeacon);
     neoSpinningObjects.push({ mesh: cruiserBeacon, speedY: 2.8, baseY: 1.48, bobAmp: 0.06 });
 
-    // Expanded Whole-Map Grand Tour Highway Waypoints so the Cyberpunk Supercar drives everywhere across Gemini City, the Bridge & Cyber Horizon!
+    // Expanded Whole-Map Grand Tour Highway Waypoints so the Cyberpunk Supercar drives everywhere across Visions City, the Bridge & J-Tech City!
     const carHighwayWaypoints: [number, number][] = [
       [10.5, -10.5], // 0: North-East Blossom & Conservatory Avenue
       [-10.5, -10.5],// 1: North-West Solaris & Academy Boulevard
@@ -5882,7 +5317,7 @@ export const CityViewport3D: React.FC<CityViewport3DProps> = ({
       [140, -1.65],  // 13: East Bridge Portal Westbound
       [99, -1.65],   // 14: Golden Horizon Suspension Bridge Mid-Span
       [58, -1.65],   // 15: West Bridge Portal
-      [10.5, -1.65], // 16: Gemini City East Highway Approach
+      [10.5, -1.65], // 16: Visions City East Highway Approach
     ];
     let carWaypointIndex = 0;
     let carCurrentSpeed = 0;
@@ -6819,7 +6254,7 @@ export const CityViewport3D: React.FC<CityViewport3DProps> = ({
       busWheelGroups.push(wGrp);
     });
 
-    // Closed-Loop Inter-City Bus Route Waypoints (Connecting all 6 Bus Stops across Gemini City, Bridge & Cyber Horizon!)
+    // Closed-Loop Inter-City Bus Route Waypoints (Connecting all 6 Bus Stops across Visions City, Bridge & J-Tech City!)
     const busRouteWaypoints: [number, number][] = [
       [182, -1.65],   // 0: Depart Cyber-Horizon Westbound
       [140, -1.65],   // 1: East Bridge Portal
@@ -6846,11 +6281,7 @@ export const CityViewport3D: React.FC<CityViewport3DProps> = ({
     let busDoorOpenProgress = 0;
     let busStopHandledForCurrentHalt = false;
     let busLastStoppedWaypoint = -1;
-    let busRideStopsCountByChar: Record<string, number> = {
-      aria: 0,
-      leo: 1,
-      maya: 0,
-    };
+    let busRideStopsCountByChar: Record<string, number> = {};
 
     // Build 3D Illuminated Bus Route Loop Path Line inside busStopVisualizerGroup
     const routePts = busRouteWaypoints.map(
@@ -7023,6 +6454,78 @@ export const CityViewport3D: React.FC<CityViewport3DProps> = ({
         busLastStoppedWaypoint = targetStop.waypointIdx;
       }
     };
+
+    boardBusActionRef.current = () => {
+      if (isRidingCyberCarRef.current) {
+        exitCyberCarActionRef.current?.();
+      }
+      callbacksRef.current.onPlayerStandUp?.();
+      callbacksRef.current.onClearCameraOverride();
+
+      setIsRidingBus(true);
+      isRidingBusRef.current = true;
+      setBusDriveMode('auto_route');
+      busDriveModeRef.current = 'auto_route';
+      AudioManager.enterVehicle('bus');
+
+      callbacksRef.current.onVehicleTransitEvent?.({
+        vehicle: 'bus',
+        action: 'board',
+        characterIds: ['player'],
+        x: busGroup.position.x,
+        z: busGroup.position.z,
+        locationLabel: busUiStatus.stopName || 'Horizon Grand Bus',
+      });
+    };
+
+    exitBusActionRef.current = () => {
+      if (!isRidingBusRef.current) return;
+      setIsRidingBus(false);
+      isRidingBusRef.current = false;
+      AudioManager.exitVehicle();
+
+      const busYaw = busGroup.rotation.y;
+      const rightNormalX = Math.cos(busYaw);
+      const rightNormalZ = -Math.sin(busYaw);
+      const exitPlayer = clampToWalkableWorld(
+        busGroup.position.x + rightNormalX * 2.4,
+        busGroup.position.z + rightNormalZ * 2.4
+      );
+      playerState.x = exitPlayer.x;
+      playerState.z = exitPlayer.z;
+      playerState.y = 0;
+      playerState.vx = 0;
+      playerState.vz = 0;
+      playerState.hasTapTarget = false;
+
+      callbacksRef.current.onVehicleTransitEvent?.({
+        vehicle: 'bus',
+        action: 'exit',
+        characterIds: ['player'],
+        x: exitPlayer.x,
+        z: exitPlayer.z,
+        locationLabel: 'Bus Drop-off Platform',
+      });
+    };
+
+    if (busControlsRef) {
+      busControlsRef.current = {
+        startEngine: () => startBusEngineRef.current?.(),
+        stopAndPark: () => stopAndParkBusRef.current?.(),
+        parkAtDepot: () => parkBusAtDepotRef.current?.(),
+        stopNow: () => triggerBusStopNowRef.current?.(),
+        boardNearby: () => boardAllFiveBusRef.current?.(),
+        dispatchToStop: (stopId: string) => dispatchBusToStopRef.current?.(stopId),
+        setShowStopMarkers: (show: boolean) => {
+          setShowBusStopMarkers(show);
+          showBusStopMarkersRef.current = show;
+        },
+        setDriveMode: (mode: BusDriveMode) => {
+          setBusDriveMode(mode);
+          busDriveModeRef.current = mode;
+        },
+      };
+    }
 
     // 9B. Ambient Weather & Time-of-Day Particle Systems (Falling Park Leaves/Petals, Morning Mist, Evening Fireflies & Rain)
     // Helper to generate soft circular/organic sprite textures for particles
@@ -7375,6 +6878,7 @@ export const CityViewport3D: React.FC<CityViewport3DProps> = ({
     charactersRef.current.forEach((c) => {
       const rig = createHumanoidRig({
         id: c.id,
+        visualPreset: c.visualPreset,
         isPlayer: false,
         outfitColor: c.outfitColor,
         accentColor: c.accentColor,
@@ -7397,8 +6901,12 @@ export const CityViewport3D: React.FC<CityViewport3DProps> = ({
       { polar: number; distance: number; lookAtY: number; fov: number }
     > = {
       chase: { polar: 1.04, distance: 15.5, lookAtY: 1.38, fov: 45 },
-      action: { polar: 1.23, distance: 9.2, lookAtY: 1.52, fov: 52 },
-      panoramic: { polar: 0.84, distance: 23.5, lookAtY: 1.18, fov: 42 },
+      action: { polar: 1.22, distance: 8.5, lookAtY: 1.50, fov: 52 },
+      drone: { polar: 0.65, distance: 26.0, lookAtY: 1.85, fov: 58 },
+      movie: { polar: 1.35, distance: 11.2, lookAtY: 1.42, fov: 36 },
+      satellite: { polar: 0.08, distance: 92.0, lookAtY: 0.2, fov: 28 },
+      first_person: { polar: 1.50, distance: 0.35, lookAtY: 1.58, fov: 75 },
+      panoramic: { polar: 0.84, distance: 24.0, lookAtY: 1.2, fov: 42 },
       sky: { polar: 0.54, distance: 39.0, lookAtY: 0.9, fov: 40 },
     };
 
@@ -7452,18 +6960,18 @@ export const CityViewport3D: React.FC<CityViewport3DProps> = ({
       } else if (key === 'r' && !e.repeat) {
         snapCameraBehindPlayer();
       } else if (key === 'v' && !e.repeat) {
-        const order: CameraViewMode[] = ['chase', 'action', 'panoramic', 'sky'];
+        const order: CameraViewMode[] = [
+          'chase',
+          'action',
+          'drone',
+          'movie',
+          'satellite',
+          'first_person',
+          'panoramic',
+        ];
         const nextMode = order[(order.indexOf(cameraViewModeRef.current) + 1) % order.length];
         setCameraViewMode(nextMode);
         applyCameraViewPreset(nextMode);
-      } else if (key === 'e' && !e.repeat) {
-        const distCyber = Math.hypot(playerState.x - 198, playerState.z - 8);
-        const distJamaica = Math.hypot(playerState.x - -8, playerState.z - 6);
-        if (distCyber <= 5.5) {
-          AudioManager.openStationModal('cyber_city_station');
-        } else if (distJamaica <= 5.5) {
-          AudioManager.openStationModal('jamaica_city_station');
-        }
       }
     };
     const handleKeyUp = (e: KeyboardEvent) => {
@@ -7472,9 +6980,9 @@ export const CityViewport3D: React.FC<CityViewport3DProps> = ({
     window.addEventListener('keydown', handleKeyDown);
     window.addEventListener('keyup', handleKeyUp);
 
-    // Helper to clamp any target or player position to Gemini City, Bridge, Neo-Horizon, Extended 750m Northern Shinobi Highway & Hidden Leaf Ninja Village
+    // Helper to clamp any target or player position to Visions City, Bridge, J-Tech City, Extended 750m Northern Shinobi Highway & Konoha
     const clampToWalkableWorld = (rawX: number, rawZ: number): { x: number; z: number } => {
-      // 0A. Hidden Leaf Ninja Village Sanctuary (Center: 0, -854, Radius: 94m)
+      // 0A. Konoha Sanctuary (Center: 0, -854, Radius: 94m)
       const distNinjaVillage = Math.hypot(rawX, rawZ - -854);
       if (distNinjaVillage <= 94) {
         return { x: rawX, z: rawZ };
@@ -7483,7 +6991,7 @@ export const CityViewport3D: React.FC<CityViewport3DProps> = ({
       if (rawZ <= -35 && rawZ >= -794 && Math.abs(rawX) <= 46) {
         return { x: rawX, z: rawZ };
       }
-      // 1. South Harbor Boardwalk Pier on Gemini City
+      // 1. South Harbor Boardwalk Pier on Visions City
       if (Math.abs(rawX) < 2.6 && rawZ >= 55 && rawZ <= 79) {
         return { x: rawX, z: rawZ };
       }
@@ -7491,14 +6999,25 @@ export const CityViewport3D: React.FC<CityViewport3DProps> = ({
       if (rawX >= 55 && rawX <= 143 && Math.abs(rawZ) <= 5.0) {
         return { x: rawX, z: rawZ };
       }
-      // 3. Gemini City Island (Center: 0, 0, Radius: 63.5m)
+      // 3. Visions City Island (Center: 0, 0, Radius: 63.5m)
       const distCity1 = Math.hypot(rawX, rawZ);
       if (distCity1 <= 63.5) {
         return { x: rawX, z: rawZ };
       }
-      // 4. Neo-Horizon Second City Island (Center: 198, 0, Radius: 58.8m)
+      // 4. J-Tech City Second City Island (Center: 198, 0, Radius: 58.8m)
       const distCity2 = Math.hypot(rawX - 198, rawZ);
       if (distCity2 <= 58.8) {
+        return { x: rawX, z: rawZ };
+      }
+      // 5. Direct J-Tech City to Konoha Bridge Corridor (Connecting (198, -15) to (0, -720))
+      const bridgeDx = 0 - 198;
+      const bridgeDz = -720 - (-15);
+      const bridgeLenSq = bridgeDx * bridgeDx + bridgeDz * bridgeDz;
+      let tLine = ((rawX - 198) * bridgeDx + (rawZ - (-15)) * bridgeDz) / bridgeLenSq;
+      tLine = Math.max(0, Math.min(1, tLine));
+      const projX = 198 + tLine * bridgeDx;
+      const projZ = -15 + tLine * bridgeDz;
+      if (Math.hypot(rawX - projX, rawZ - projZ) <= 5.5) {
         return { x: rawX, z: rawZ };
       }
       // If slightly outside the Extended Northern Shinobi Highway guardrails, clamp to the highway corridor
@@ -7586,8 +7105,8 @@ export const CityViewport3D: React.FC<CityViewport3DProps> = ({
       const endX = goingToNeo ? 184 : 36;
       const endZ = 0;
       const destinationLabel = goingToNeo
-        ? 'Neo-Horizon Cyber-Metropolis (🏙️)'
-        : 'Gemini City Central Avenue (🏡)';
+        ? 'J-Tech City (🏙️)'
+        : 'Visions City Central Avenue (🏡)';
 
       callbacksRef.current.onClearCameraOverride();
       playerState.hasTapTarget = false;
@@ -7622,12 +7141,6 @@ export const CityViewport3D: React.FC<CityViewport3DProps> = ({
       camOrbit.targetDistance = 17.5;
       spawnJumpShockwave(startX, 0.25, startZ, goingToNeo ? '#22d3ee' : '#fbbf24');
       emitLocomotionDust(startX, 0.35, startZ, 12, 0.8);
-
-      // Broadcast resident AI dialogue reflections about the crossing!
-      callbacksRef.current.onTriggerBridgeReflections?.(
-        'envoy',
-        goingToNeo ? 'to_neo_horizon' : 'to_gemini_city'
-      );
     };
 
     const activePointers = new Map<number, { x: number; y: number }>();
@@ -7747,16 +7260,6 @@ export const CityViewport3D: React.FC<CityViewport3DProps> = ({
             return;
           }
 
-          if (data.type === 'audio_station' && data.stationId) {
-            AudioManager.openStationModal(data.stationId);
-            return;
-          }
-
-          if (data.type === 'audio_station_chair' && data.chairTarget) {
-            travelToSpotRef.current?.(data.chairTarget.x, data.chairTarget.z, true);
-            return;
-          }
-
           if (data.type === 'bus_depot_interaction' || data.type === 'bus_depot') {
             setIsBusStopVisualizerOpen(true);
             if (isBusParkedRef.current || !isBusEngineOnRef.current) {
@@ -7823,10 +7326,6 @@ export const CityViewport3D: React.FC<CityViewport3DProps> = ({
 
           if (data.type === 'bridge_interaction') {
             setIsBridgeHubOpen(true);
-            callbacksRef.current.onTriggerBridgeReflections?.(
-              bridgeReflectionThemeRef.current,
-              playerState.x < 105 ? 'to_neo_horizon' : 'to_gemini_city'
-            );
             if (
               data.part === 'west_portal' ||
               data.part === 'east_portal' ||
@@ -7854,10 +7353,6 @@ export const CityViewport3D: React.FC<CityViewport3DProps> = ({
             // If clicking directly on the Golden Horizon Suspension Bridge deck, reveal the Bridge Interaction Hub!
             if (clamped.x >= 56 && clamped.x <= 142 && Math.abs(clamped.z) <= 5.6) {
               setIsBridgeHubOpen(true);
-              callbacksRef.current.onTriggerBridgeReflections?.(
-                bridgeReflectionThemeRef.current,
-                playerState.x < 105 ? 'to_neo_horizon' : 'to_gemini_city'
-              );
             }
           }
         }
@@ -7940,56 +7435,7 @@ export const CityViewport3D: React.FC<CityViewport3DProps> = ({
 
     const normalizeAngle = (a: number) => ((a + Math.PI * 3) % (Math.PI * 2)) - Math.PI;
 
-    const projectToDOM = (
-      worldX: number,
-      worldY: number,
-      worldZ: number,
-      el: HTMLDivElement | null,
-      maxDistFromFocus = 76
-    ) => {
-      if (!el) return;
-      const distFromFocus = Math.hypot(worldX - camOrbit.focusX, worldZ - camOrbit.focusZ);
-      if (distFromFocus > maxDistFromFocus) {
-        if (el.dataset.vis !== '0') {
-          el.dataset.vis = '0';
-          el.style.opacity = '0';
-          el.style.pointerEvents = 'none';
-        }
-        return;
-      }
-
-      tempVec.set(worldX, worldY, worldZ);
-      tempVec.project(camera);
-
-      if (tempVec.z > 1 || tempVec.x < -1.15 || tempVec.x > 1.15 || tempVec.y < -1.15 || tempVec.y > 1.15) {
-        if (el.dataset.vis !== '0') {
-          el.dataset.vis = '0';
-          el.style.opacity = '0';
-          el.style.pointerEvents = 'none';
-        }
-        return;
-      }
-
-      const halfW = cachedViewportW * 0.5;
-      const halfH = cachedViewportH * 0.5;
-      const screenX = tempVec.x * halfW + halfW;
-      const screenY = -(tempVec.y * halfH) + halfH;
-
-      if (el.dataset.vis !== '1') {
-        el.dataset.vis = '1';
-        el.style.opacity = '1';
-        el.style.pointerEvents = 'auto';
-      }
-      const qx = Math.round(screenX * 2) * 0.5;
-      const qy = Math.round(screenY * 2) * 0.5;
-      const prevQx = Number(el.dataset.qx || -9999);
-      const prevQy = Number(el.dataset.qy || -9999);
-      if (qx !== prevQx || qy !== prevQy) {
-        el.dataset.qx = String(qx);
-        el.dataset.qy = String(qy);
-        el.style.transform = `translate3d(${qx}px, ${qy}px, 0) translate(-50%, -100%)`;
-      }
-    };
+    // DOM label overlays removed from gameplay screen; keep 3D world systems intact.
 
     const animate = () => {
       animFrameId = requestAnimationFrame(animate);
@@ -8026,10 +7472,14 @@ export const CityViewport3D: React.FC<CityViewport3DProps> = ({
       const sunY = Math.max(9, Math.sin(sunAngle) * 52 + 14);
       celestialOrb.position.set(camOrbit.focusX + sunX * 1.5, sunY * 1.2, -78);
 
-      // Smart Shadow Map Caching: Update directional shadow camera & shadow map at 7Hz or when camera moves >0.4m (eliminates mobile GPU overheating)
-      const shadowFocusMoved =
-        Math.hypot(camOrbit.focusX - lastShadowFocusX, camOrbit.focusZ - lastShadowFocusZ) > 0.42;
-      if (shadowFocusMoved || elapsed - lastShadowUpdateTime > 0.14) {
+      // Smart Shadow Map Caching: Update directional shadow camera & shadow map when moving >0.48m (~6Hz while in motion, or throttled to 1.8s when idle to track slow sun movement)
+      const shadowDistMoved = Math.hypot(
+        camOrbit.focusX - lastShadowFocusX,
+        camOrbit.focusZ - lastShadowFocusZ
+      );
+      const isShadowMoving = shadowDistMoved > 0.48;
+      const minShadowInterval = isShadowMoving ? 0.16 : 1.8;
+      if (isShadowMoving || elapsed - lastShadowUpdateTime > minShadowInterval) {
         lastShadowUpdateTime = elapsed;
         lastShadowFocusX = camOrbit.focusX;
         lastShadowFocusZ = camOrbit.focusZ;
@@ -8065,7 +7515,23 @@ export const CityViewport3D: React.FC<CityViewport3DProps> = ({
 
       const isNightOrSunset = phase === 'night' || phase === 'sunset';
       const weatherLightFactor =
-        currentWeather === 'rainy' ? 0.55 : currentWeather === 'cloudy' ? 0.78 : 1.0;
+        currentWeather === 'rainy'
+          ? weatherIntensityRef.current === 'heavy'
+            ? 0.42
+            : weatherIntensityRef.current === 'light'
+            ? 0.68
+            : 0.55
+          : currentWeather === 'cloudy'
+          ? weatherIntensityRef.current === 'heavy'
+            ? 0.62
+            : weatherIntensityRef.current === 'light'
+            ? 0.88
+            : 0.78
+          : weatherIntensityRef.current === 'heavy'
+          ? 1.15
+          : weatherIntensityRef.current === 'light'
+          ? 0.95
+          : 1.0;
       const baseDirIntensity = phase === 'night' ? 0.42 : phase === 'sunset' ? 0.92 : 1.48;
       dirLight.intensity = THREE.MathUtils.lerp(
         dirLight.intensity,
@@ -8093,18 +7559,18 @@ export const CityViewport3D: React.FC<CityViewport3DProps> = ({
         m.emissiveIntensity = THREE.MathUtils.lerp(m.emissiveIntensity, targetEmissive * 1.25, 0.05);
       });
 
-      // 1) Animate Evening & Night Fireflies
+      // 1) Animate Evening & Night Fireflies (Staggered to even frames for bus efficiency)
       particleMat.opacity = THREE.MathUtils.lerp(
         particleMat.opacity,
         isNightOrSunset && currentWeather !== 'rainy' && qualityRef.current !== 'low' ? 0.88 : 0,
         0.04
       );
-      if (particleMat.opacity > 0.02) {
+      if (particleMat.opacity > 0.02 && frameCounter % 2 === 0) {
         const ffAttr = particleGeo.getAttribute('position') as THREE.BufferAttribute;
         const ffArr = ffAttr.array as Float32Array;
         for (let i = 0; i < particleCount; i++) {
-          ffArr[i * 3 + 1] += Math.sin(elapsed * 2.2 + i * 0.9) * 0.006;
-          ffArr[i * 3] += Math.cos(elapsed * 1.5 + i * 0.7) * 0.004;
+          ffArr[i * 3 + 1] += Math.sin(elapsed * 2.2 + i * 0.9) * 0.012;
+          ffArr[i * 3] += Math.cos(elapsed * 1.5 + i * 0.7) * 0.008;
         }
         ffAttr.needsUpdate = true;
       }
@@ -8138,7 +7604,7 @@ export const CityViewport3D: React.FC<CityViewport3DProps> = ({
         lAttr.needsUpdate = true;
       }
 
-      // 3) Animate Gentle Morning & Dawn Mist (plus soft mist during Cloudy/Rainy hours)
+      // 3) Animate Gentle Morning & Dawn Mist (plus soft mist during Cloudy/Rainy hours — Staggered to odd frames)
       const isMorningOrDawn = phase === 'dawn' || phase === 'morning';
       const targetMistOpacity =
         isMorningOrDawn && currentWeather === 'sunny'
@@ -8152,7 +7618,7 @@ export const CityViewport3D: React.FC<CityViewport3DProps> = ({
           : 0;
       mistMat.opacity = THREE.MathUtils.lerp(mistMat.opacity, targetMistOpacity, 0.04);
       morningMist.visible = mistMat.opacity > 0.015 && qualityRef.current !== 'low';
-      if (morningMist.visible) {
+      if (morningMist.visible && frameCounter % 2 === 1) {
         const mAttr = mistGeo.getAttribute('position') as THREE.BufferAttribute;
         const mArr = mAttr.array as Float32Array;
         for (let i = 0; i < mistCount; i++) {
@@ -8167,13 +7633,21 @@ export const CityViewport3D: React.FC<CityViewport3DProps> = ({
       }
 
       // 4) Animate 3D Rain Streaks when weather is rainy
-      const targetRainOpacity = currentWeather === 'rainy' ? 0.58 : 0;
+      const targetRainOpacity =
+        currentWeather === 'rainy'
+          ? weatherIntensityRef.current === 'heavy'
+            ? 0.88
+            : weatherIntensityRef.current === 'light'
+            ? 0.35
+            : 0.58
+          : 0;
       rainMat.opacity = THREE.MathUtils.lerp(rainMat.opacity, targetRainOpacity, 0.08);
       rainLines.visible = rainMat.opacity > 0.02;
       if (rainLines.visible) {
         const posAttr = rainGeo.getAttribute('position') as THREE.BufferAttribute;
         const arr = posAttr.array as Float32Array;
-        const fallStep = 24 * dt;
+        const fallStep =
+          (weatherIntensityRef.current === 'heavy' ? 34 : weatherIntensityRef.current === 'light' ? 16 : 24) * dt;
         for (let i = 0; i < rainCount; i++) {
           let yTop = arr[i * 6 + 1] - fallStep;
           if (yTop < 0.2) {
@@ -8494,7 +7968,7 @@ export const CityViewport3D: React.FC<CityViewport3DProps> = ({
         }
       }
 
-      // Track which district Johnny is currently exploring (Gemini City, Bridge, Neo-Horizon, Shinobi Highway, or Hidden Leaf Ninja Village)
+      // Track which district Johnny is currently exploring (Visions City, Bridge, J-Tech City, Shinobi Highway, or Konoha)
       const nextZone:
         | 'gemini_city'
         | 'suspension_bridge'
@@ -8623,12 +8097,6 @@ export const CityViewport3D: React.FC<CityViewport3DProps> = ({
         headgear: explorerRef.current.headgear || 'visor',
         backGear: explorerRef.current.backGear || 'jetpack',
       });
-      projectToDOM(
-        playerState.x,
-        2.58 + bridgeSurfaceY + playerState.y,
-        playerState.z,
-        playerLabelRef.current
-      );
 
       // B2. Animate Floating Sea Water Waves, Flowing Scenic Rivers, Shoreline Foam, Harbor Sailboats & Forest Breeze
       waterNormalTex.offset.x = (elapsed * 0.024) % 1;
@@ -8664,11 +8132,8 @@ export const CityViewport3D: React.FC<CityViewport3DProps> = ({
             : 1.0 + Math.sin(elapsed * 2.5 + rIdx * 0.9) * 0.04;
         ring.scale.setScalar(THREE.MathUtils.lerp(ring.scale.x, targetScale, 0.16));
       });
-      const bridgeAnchorX =
-        playerState.x < 55 ? 60.5 : playerState.x > 142 ? 137.5 : 99.0;
-      projectToDOM(bridgeAnchorX, 5.2, 0, bridgeLabelRef.current);
 
-      // Animate Second City (Neo-Horizon) Holographic Gyroscopes, Floating Crystals & Synthwave Pulse
+      // Animate Second City (J-Tech City) Holographic Gyroscopes, Floating Crystals & Synthwave Pulse
       const neoPulse = 0.88 + Math.sin(elapsed * 2.6) * 0.24;
       neoPulseMats.forEach((m, idx) => {
         m.emissiveIntensity =
@@ -8850,10 +8315,10 @@ export const CityViewport3D: React.FC<CityViewport3DProps> = ({
         if (customDest) {
           const cx = dreamCruiserGroup.position.x;
           const cz = dreamCruiserGroup.position.z;
-          // Routing to Hidden Leaf Ninja Village (z < -100) via the Extended 750m Northern Shinobi Highway (x = 0)
+          // Routing to Konoha (z < -100) via the Extended 750m Northern Shinobi Highway (x = 0)
           if (customDest[1] < -100) {
             if (cx > 55) {
-              // First cross Golden Horizon Bridge back to Gemini City
+              // First cross Golden Horizon Bridge back to Visions City
               targetWp = Math.abs(cz) > 3.2 ? [140, -1.65] : [10.5, -1.65];
             } else if (cz > -38 && Math.abs(cx) > 3.5) {
               // Align with North Avenue entrance at (0, -38.5)
@@ -8865,7 +8330,7 @@ export const CityViewport3D: React.FC<CityViewport3DProps> = ({
               targetWp = customDest;
             }
           } else if (cz < -52 && customDest[1] >= -52) {
-            // Returning South from Hidden Leaf Ninja Village / Shinobi Highway to Gemini City or City 2
+            // Returning South from Konoha / Shinobi Highway to Visions City or City 2
             if (cz < -792 && Math.abs(cx) > 4.5) {
               targetWp = [0, -794];
             } else {
@@ -8969,42 +8434,57 @@ export const CityViewport3D: React.FC<CityViewport3DProps> = ({
       carChassisGroup.rotation.x = carPitch;
       carChassisGroup.rotation.z = carRoll;
 
-      // Steer front knuckles & cockpit butterfly yoke
-      carSteerGroups[0].rotation.y = carSteerAngle;
-      carSteerGroups[1].rotation.y = carSteerAngle;
-      carSteeringYokeGroup.rotation.z = -carSteerAngle * 1.65;
-
-      // Spin all 4 treaded wheels proportionally to actual speed
-      const carWheelSpinDelta = (carCurrentSpeed * dt) / 0.39;
-      for (let w = 0; w < carWheelGroups.length; w++) {
-        carWheelGroups[w].rotation.x += carWheelSpinDelta;
-      }
-
-      // Active Rear Spoiler Wing deploys at speed (> 6 m/s) or when manually toggled
-      const shouldDeployWing = cyberCarWingDeployedRef.current || carCurrentSpeed > 6.5;
-      gtWingGroup.position.y = THREE.MathUtils.lerp(
-        gtWingGroup.position.y,
-        shouldDeployWing ? 0.99 : 0.88,
-        1 - Math.exp(-6 * dt)
+      const distCamToCar = Math.hypot(
+        dreamCruiserGroup.position.x - camOrbit.focusX,
+        dreamCruiserGroup.position.z - camOrbit.focusZ
       );
-      gtWingBlade.rotation.x = THREE.MathUtils.lerp(
-        gtWingBlade.rotation.x,
-        carAccel < -1.2 ? 0.38 : shouldDeployWing ? 0.18 : 0.12,
-        1 - Math.exp(-8 * dt)
-      );
+      const isCarNearOrRiding = distCamToCar < 55 || isRidingCyberCarRef.current;
 
-      // Taillight braking glow & Twin Plasma Exhaust Flames
-      const isCarBraking = carAccel < -0.5 || !canCyberCarMoveNow || carWaitingAtTrafficLight;
-      carTaillightMat.emissiveIntensity = isCarBraking ? 3.2 : 1.5;
-      const flameScale = THREE.MathUtils.clamp(carCurrentSpeed / 11.0, 0.01, 1.35);
-      carExhaustFlames.forEach((flame, fIdx) => {
-        flame.visible = canCyberCarMoveNow && carCurrentSpeed > 0.4;
-        flame.scale.set(
-          1,
-          flameScale * (0.85 + Math.sin(elapsed * 28 + fIdx) * 0.25),
-          1
+      if (isCarNearOrRiding) {
+        // Steer front knuckles & cockpit butterfly yoke
+        carSteerGroups[0].rotation.y = carSteerAngle;
+        carSteerGroups[1].rotation.y = carSteerAngle;
+        carSteeringYokeGroup.rotation.z = -carSteerAngle * 1.65;
+
+        // Spin all 4 treaded wheels proportionally to actual speed
+        const carWheelSpinDelta = (carCurrentSpeed * dt) / 0.39;
+        for (let w = 0; w < carWheelGroups.length; w++) {
+          carWheelGroups[w].rotation.x += carWheelSpinDelta;
+        }
+
+        // Active Rear Spoiler Wing deploys at speed (> 6 m/s) or when manually toggled
+        const shouldDeployWing = cyberCarWingDeployedRef.current || carCurrentSpeed > 6.5;
+        gtWingGroup.position.y = THREE.MathUtils.lerp(
+          gtWingGroup.position.y,
+          shouldDeployWing ? 0.99 : 0.88,
+          1 - Math.exp(-6 * dt)
         );
-      });
+        gtWingBlade.rotation.x = THREE.MathUtils.lerp(
+          gtWingBlade.rotation.x,
+          carAccel < -1.2 ? 0.38 : shouldDeployWing ? 0.18 : 0.12,
+          1 - Math.exp(-8 * dt)
+        );
+
+        // Taillight braking glow & Twin Plasma Exhaust Flames
+        const isCarBraking = carAccel < -0.5 || !canCyberCarMoveNow || carWaitingAtTrafficLight;
+        carTaillightMat.emissiveIntensity = isCarBraking ? 3.2 : 1.5;
+        const showCarFlames = canCyberCarMoveNow && carCurrentSpeed > 0.4;
+        const flameScale = THREE.MathUtils.clamp(carCurrentSpeed / 11.0, 0.01, 1.35);
+        carExhaustFlames.forEach((flame, fIdx) => {
+          if (flame.visible !== showCarFlames) flame.visible = showCarFlames;
+          if (showCarFlames) {
+            flame.scale.set(
+              1,
+              flameScale * (0.85 + Math.sin(elapsed * 28 + fIdx) * 0.25),
+              1
+            );
+          }
+        });
+      } else {
+        carExhaustFlames.forEach((flame) => {
+          if (flame.visible) flame.visible = false;
+        });
+      }
 
       // Throttled Telemetry UI sync for Cyber Car Cockpit
       if (isRidingCyberCarRef.current && frameCounter % 10 === 0) {
@@ -9019,6 +8499,47 @@ export const CityViewport3D: React.FC<CityViewport3DProps> = ({
           gear,
           trafficLightWait: carWaitingAtTrafficLight,
         });
+      }
+
+      // Contextual Interactions Proximity Detection (Benches/Chairs, Car, Bus)
+      if (frameCounter % 8 === 0) {
+        let nextType: 'none' | 'seat' | 'car' | 'bus' = 'none';
+        let nextSeat: (TwoPlaceSeatCoord & { id: string; spotId?: TwoPlaceSpotId }) | null = null;
+
+        if (
+          !isRidingCyberCarRef.current &&
+          !isRidingBusRef.current &&
+          !playerSittingSpotRef.current
+        ) {
+          const px = playerState.x;
+          const pz = playerState.z;
+          const carDist = Math.hypot(
+            px - dreamCruiserGroup.position.x,
+            pz - dreamCruiserGroup.position.z
+          );
+          const busDistToPlayer = Math.hypot(
+            px - busGroup.position.x,
+            pz - busGroup.position.z
+          );
+
+          if (carDist <= 4.2) {
+            nextType = 'car';
+          } else if (busDistToPlayer <= 5.8) {
+            nextType = 'bus';
+          } else {
+            const seat = findNearestSeatForPosition(px, pz, 2.6);
+            if (seat) {
+              nextType = 'seat';
+              nextSeat = seat;
+            }
+          }
+        }
+
+        const contextKey = `${nextType}:${nextSeat?.id || ''}`;
+        if (contextualInteractionKeyRef.current !== contextKey) {
+          contextualInteractionKeyRef.current = contextKey;
+          setContextualInteraction({ type: nextType, seatInfo: nextSeat });
+        }
       }
 
       // If Player is Riding Inside the Cyberpunk Supercar, lock Player into Left Driver Bucket Seat!
@@ -9305,13 +8826,9 @@ export const CityViewport3D: React.FC<CityViewport3DProps> = ({
         }
       } else if (
         isRidingBusRef.current &&
-        (busDriveModeRef.current === 'manual' || Math.hypot(moveX, moveY) > 0.08)
+        busDriveModeRef.current === 'manual'
       ) {
         // Case 3: Player is Riding Inside the Bus and Driving Manually with Joystick / WASD!
-        if (Math.hypot(moveX, moveY) > 0.08 && busDriveModeRef.current !== 'manual') {
-          busDriveModeRef.current = 'manual';
-          setBusDriveMode('manual');
-        }
         busDoorOpenProgress = THREE.MathUtils.lerp(busDoorOpenProgress, 0, 1 - Math.exp(-8 * dt));
         if (Math.hypot(moveX, moveY) > 0.08) {
           const steerInputAngle = Math.atan2(moveX, moveY) + camOrbit.azimuth;
@@ -9461,20 +8978,29 @@ export const CityViewport3D: React.FC<CityViewport3DProps> = ({
         Math.abs(pneumaticSettle) * 0.8 +
         Math.sin(elapsed * 6.2) * 0.008 * THREE.MathUtils.clamp(busCurrentSpeed / 6.0, 0, 1);
 
-      // Animate Bi-Fold Sliding Glass Entry Doors & Extendable Yellow Curbside Boarding Ramp!
-      busDoorFrontLeaf.position.z = 2.04 + busDoorOpenProgress * 0.42;
-      busDoorFrontLeaf.position.x = 1.18 + busDoorOpenProgress * 0.08;
-      busDoorRearLeaf.position.z = 1.52 - busDoorOpenProgress * 0.42;
-      busDoorRearLeaf.position.x = 1.18 + busDoorOpenProgress * 0.08;
-      busBoardingRamp.position.x = 0.92 + busDoorOpenProgress * 0.54;
-      busBoardingRamp.rotation.z = -busDoorOpenProgress * 0.12;
+      const distCamToBus = Math.hypot(
+        busGroup.position.x - camOrbit.focusX,
+        busGroup.position.z - camOrbit.focusZ
+      );
+      const isBusNearOrRiding = distCamToBus < 65 || isRidingBusRef.current;
 
-      // Animate Windshield Wipers during Rainy Weather
-      const wiperAngle =
-        currentWeather === 'rainy' ? Math.sin(elapsed * 6.5) * 0.58 : 0;
-      busWiperPivots.forEach((wp) => {
-        wp.rotation.z = THREE.MathUtils.lerp(wp.rotation.z, wiperAngle, 0.2);
-      });
+      if (isBusNearOrRiding) {
+        // Animate Bi-Fold Sliding Glass Entry Doors & Extendable Yellow Curbside Boarding Ramp!
+        busDoorFrontLeaf.position.z = 2.04 + busDoorOpenProgress * 0.42;
+        busDoorFrontLeaf.position.x = 1.18 + busDoorOpenProgress * 0.08;
+        busDoorRearLeaf.position.z = 1.52 - busDoorOpenProgress * 0.42;
+        busDoorRearLeaf.position.x = 1.18 + busDoorOpenProgress * 0.08;
+        busBoardingRamp.position.x = 0.92 + busDoorOpenProgress * 0.54;
+        busBoardingRamp.rotation.z = -busDoorOpenProgress * 0.12;
+
+        // Animate Windshield Wipers during Rainy Weather
+        if (currentWeather === 'rainy') {
+          const wiperAngle = Math.sin(elapsed * 6.5) * 0.58;
+          busWiperPivots.forEach((wp) => {
+            wp.rotation.z = THREE.MathUtils.lerp(wp.rotation.z, wiperAngle, 0.2);
+          });
+        }
+      }
 
       const isBusBrakingOrStopped =
         busLongitudinalAccel < -0.4 ||
@@ -9607,11 +9133,12 @@ export const CityViewport3D: React.FC<CityViewport3DProps> = ({
       let closestDist = 4.6;
       const nowPerfMs = Date.now();
 
-      charactersRef.current.forEach((char) => {
+      charactersRef.current.forEach((char, charIdx) => {
         let rig = aiRigs[char.id];
         if (!rig) {
           rig = createHumanoidRig({
             id: char.id,
+            visualPreset: char.visualPreset,
             isPlayer: false,
             outfitColor: char.outfitColor,
             accentColor: char.accentColor,
@@ -9667,29 +9194,22 @@ export const CityViewport3D: React.FC<CityViewport3DProps> = ({
           rig.group.rotation.z = dreamCruiserGroup.rotation.z;
           rig.animState.smoothedSpeed = 0;
 
+          const dToFocusCar = Math.hypot(compX - camOrbit.focusX, compZ - camOrbit.focusZ);
           animateHumanoidRig({
             rig,
             isMoving: false,
             moveIntensity: 0,
-            isTalking: true,
+            isTalking: false,
             isSitting: true,
-            lookTargetAngleDelta: 0.42, // Look warmly toward John in the driver seat!
+            lookTargetAngleDelta: 0.25,
             elapsedTime: elapsed,
             deltaTime: dt,
-            isSelected: selectedCharIdRef.current === char.id,
-            emotion: 'Affection',
-            emotionIntensity: 95,
+            isSelected: false,
+            emotion: 'Happiness',
+            emotionIntensity: 75,
             emote: 'none',
-            isDistant: false,
+            isDistant: dToFocusCar > 26,
           });
-
-          projectToDOM(
-            rig.group.position.x,
-            2.48 * char.scale + rig.group.position.y,
-            rig.group.position.z,
-            charLabelRefs.current[char.id] || null,
-            120
-          );
           return;
         }
 
@@ -9711,36 +9231,28 @@ export const CityViewport3D: React.FC<CityViewport3DProps> = ({
           rig.group.rotation.z = busRoll;
           rig.animState.smoothedSpeed = 0;
 
-          const isSel = selectedCharIdRef.current === char.id;
+          const dToFocusBus = Math.hypot(seatWorldX - camOrbit.focusX, seatWorldZ - camOrbit.focusZ);
           animateHumanoidRig({
             rig,
             isMoving: false,
             moveIntensity: 0,
-            isTalking: char.isTalking || isSel || busStopTimer > 0,
+            isTalking: false,
             isSitting: true,
             lookTargetAngleDelta: seatDef.x < 0 ? -0.25 : 0.25,
             elapsedTime: elapsed,
             deltaTime: dt,
-            isSelected: isSel,
-            emotion: char.emotionalState?.primary || 'Happiness',
-            emotionIntensity: 82,
+            isSelected: false,
+            emotion: 'Happiness',
+            emotionIntensity: 75,
             emote: 'none',
-            isDistant: false,
+            isDistant: dToFocusBus > 26,
           });
-
-          projectToDOM(
-            rig.group.position.x,
-            2.55 * char.scale + rig.group.position.y,
-            rig.group.position.z,
-            charLabelRefs.current[char.id] || null,
-            isSel ? 300 : 85
-          );
           return;
         }
 
         rig.group.rotation.x = 0;
 
-        // Smooth 60FPS continuous steering toward target/waypoint so residents never stutter or step discretely
+        // Smooth 60FPS continuous steering toward target/waypoint so anonymous NPCs never stutter or step discretely
         const goalX = char.isMoving && char.targetPosition ? char.targetPosition.x : char.currentPosition.x;
         const goalZ = char.isMoving && char.targetPosition ? char.targetPosition.z : char.currentPosition.z;
         const toWayX = char.currentPosition.x - prevX;
@@ -9751,13 +9263,11 @@ export const CityViewport3D: React.FC<CityViewport3DProps> = ({
         let nextZ = prevZ;
 
         if (distToWaypoint > 18) {
-          // Instant teleport if resident was reset or jumped across cities via modal action
+          // Instant teleport if NPC was reset or jumped across cities
           nextX = char.currentPosition.x;
           nextZ = char.currentPosition.z;
         } else if (distToWaypoint > 0.015) {
-          const isBridgeCruising =
-            (prevX > 50 && prevX < 148) ||
-            char.dreamState?.carTripStatus === 'visiting_gemini';
+          const isBridgeCruising = prevX > 50 && prevX < 148;
           const maxAiSpeed = isBridgeCruising ? 6.2 : 2.35;
           const desiredStep = Math.min(
             distToWaypoint,
@@ -9822,47 +9332,18 @@ export const CityViewport3D: React.FC<CityViewport3DProps> = ({
           rig.group.position.z - camOrbit.focusZ
         );
 
-        // Orient toward movement velocity when walking, seat forward angle when sitting, or partner/player when standing
-        let targetBodyRotY = verifiedSeat
+        // Orient toward movement velocity when walking, seat forward angle when sitting, or neutral orientation
+        const targetBodyRotY = verifiedSeat
           ? verifiedSeat.rotationY
           : rig.animState.smoothedSpeed > 0.18
           ? Math.atan2(nextX - prevX, nextZ - prevZ)
           : char.rotationY;
-        let headLookDelta: number | null = null;
-
-        const partnerRig =
-          char.conversingWithId && char.conversingWithId !== 'player'
-            ? aiRigs[char.conversingWithId]
-            : null;
-
-        if (verifiedSeat) {
-          // While seated on a 3D bench/chair, keep body/legs facing forward on the seat and turn head/upper torso toward partner or John!
-          if (partnerRig) {
-            const angleToPartner = Math.atan2(
-              partnerRig.group.position.x - rig.group.position.x,
-              partnerRig.group.position.z - rig.group.position.z
-            );
-            headLookDelta = normalizeAngle(angleToPartner - rig.group.rotation.y);
-          } else if (dToPlayer < 6.5 || char.conversingWithId === 'player') {
-            const angleToPlayer = Math.atan2(
-              playerState.x - rig.group.position.x,
-              playerState.z - rig.group.position.z
-            );
-            headLookDelta = normalizeAngle(angleToPlayer - rig.group.rotation.y);
-          }
-        } else if (partnerRig && !aiActuallyMoving) {
-          const angleToPartner = Math.atan2(
-            partnerRig.group.position.x - rig.group.position.x,
-            partnerRig.group.position.z - rig.group.position.z
-          );
-          targetBodyRotY = angleToPartner;
-          headLookDelta = normalizeAngle(angleToPartner - rig.group.rotation.y);
-        }
+        const headLookDelta: number | null = null;
 
         const rotDiff = normalizeAngle(targetBodyRotY - rig.group.rotation.y);
         rig.group.rotation.y += rotDiff * (1 - Math.exp(-10 * dt));
 
-        // Subtle realistic turn-banking on AI residents while walking around corners
+        // Subtle realistic turn-banking on NPCs while walking around corners
         const aiBank = THREE.MathUtils.clamp(-rotDiff * aiMoveIntensity * 0.16, -0.14, 0.14);
         rig.group.rotation.z = THREE.MathUtils.lerp(
           rig.group.rotation.z,
@@ -9875,105 +9356,34 @@ export const CityViewport3D: React.FC<CityViewport3DProps> = ({
             ? char.activeEmote.type
             : 'none';
 
-        animateHumanoidRig({
-          rig,
-          isMoving: aiActuallyMoving,
-          moveIntensity: aiMoveIntensity,
-          isTalking: char.isTalking || isSel,
-          isSitting: Boolean(
-            verifiedSeat &&
-              !aiActuallyMoving &&
-              activeCharEmote !== 'dance' &&
-              activeCharEmote !== 'cheer'
-          ),
-          lookTargetAngleDelta: headLookDelta,
-          elapsedTime: elapsed,
-          deltaTime: dt,
-          isSelected: isSel,
-          emotion: char.emotionalState?.primary || char.currentMood,
-          emotionIntensity: char.emotionalState?.intensity ?? 68,
-          emote: activeCharEmote,
-          isDistant: dToFocus > 55,
-        });
+        const isFarNpc = dToFocus > 48 && !isSel;
+        const isVeryFarNpc = dToFocus > 88 && !isSel;
+        const shouldAnimateRig =
+          !isFarNpc ||
+          (isVeryFarNpc ? frameCounter % 3 === charIdx % 3 : frameCounter % 2 === charIdx % 2);
 
-        projectToDOM(
-          rig.group.position.x,
-          2.58 * char.scale + rig.group.position.y,
-          rig.group.position.z,
-          charLabelRefs.current[char.id] || null,
-          isSel ? 300 : 72
-        );
-      });
-
-      // Project clickable Two-Place Sanctuary floating badges (only when nearby or Map Markers ON)
-      Object.values(TWO_PLACE_SPOTS).forEach((spot) => {
-        projectToDOM(
-          spot.center.x,
-          2.72,
-          spot.center.z - 0.5,
-          twoPlaceLabelRefs.current[spot.id] || null,
-          showBusStopMarkersRef.current ? 55 : 22
-        );
-      });
-
-      // Project clickable Cyberpunk Supercar & 5-Passenger Bus floating badges (only when nearby or Map Markers ON)
-      projectToDOM(
-        dreamCruiserGroup.position.x,
-        2.15 + dreamCruiserGroup.position.y,
-        dreamCruiserGroup.position.z,
-        cyberCarLabelRef.current,
-        showBusStopMarkersRef.current ? 140 : 28
-      );
-      projectToDOM(
-        busGroup.position.x,
-        3.65 + busGroup.position.y,
-        busGroup.position.z,
-        busLabelRef.current,
-        showBusStopMarkersRef.current ? 150 : 28
-      );
-
-      // Project Physical Audio Station Interactive Prompts (Visible ONLY when player is within 5.5m)
-      projectToDOM(
-        198,
-        2.25,
-        8,
-        cyberStationLabelRef.current,
-        5.5
-      );
-      projectToDOM(
-        -8,
-        2.25,
-        6,
-        jamaicaStationLabelRef.current,
-        5.5
-      );
-
-      // Animate Physical Audio Station Equalizer Bars
-      for (let eqIdx = 0; eqIdx < stationEqualizerBars.length; eqIdx++) {
-        const bar = stationEqualizerBars[eqIdx];
-        const barWave = Math.abs(Math.sin(elapsed * bar.speed + bar.phase));
-        const barH = 0.05 + barWave * bar.maxHeight;
-        bar.mesh.scale.y = Math.max(0.2, barH / 0.1);
-        bar.mesh.position.y = bar.baseY + barH * 0.45;
-      }
-
-      // Project toggleable 3D Bus Stop Markers across Gemini City, Bridge & Cyber Horizon
-      BUS_STOP_STATIONS.forEach((stop) => {
-        const stopEl = busStopLabelRefs.current[stop.id] || null;
-        if (!stopEl) return;
-        if (!showBusStopMarkersRef.current) {
-          stopEl.style.opacity = '0';
-          stopEl.style.pointerEvents = 'none';
-          return;
+        if (shouldAnimateRig) {
+          animateHumanoidRig({
+            rig,
+            isMoving: aiActuallyMoving,
+            moveIntensity: aiMoveIntensity,
+            isTalking: false,
+            isSitting: Boolean(
+              verifiedSeat &&
+                !aiActuallyMoving &&
+                activeCharEmote !== 'dance' &&
+                activeCharEmote !== 'cheer'
+            ),
+            lookTargetAngleDelta: headLookDelta,
+            elapsedTime: elapsed,
+            deltaTime: dt * (isVeryFarNpc ? 3 : isFarNpc ? 2 : 1),
+            isSelected: false,
+            emotion: weatherRef.current === 'rainy' ? 'Calmness' : 'Happiness',
+            emotionIntensity: 68,
+            emote: activeCharEmote,
+            isDistant: dToFocus > 26,
+          });
         }
-        const stopElev = stop.x > 55 && stop.x < 143 ? 0.22 : 0;
-        projectToDOM(
-          stop.x,
-          4.95 + stopElev,
-          stop.z,
-          stopEl,
-          155
-        );
       });
 
       if (elapsed - lastReportTime > 0.2) {
@@ -9992,6 +9402,13 @@ export const CityViewport3D: React.FC<CityViewport3DProps> = ({
           { x: Number(playerState.x.toFixed(2)), z: Number(playerState.z.toFixed(2)) },
           closestCharId
         );
+        callbacksRef.current.onBusStatusUpdate?.({
+          ...busUiStatusRef.current,
+          isEngineOn: isBusEngineOnRef.current,
+          isParked: isBusParkedRef.current,
+          driveMode: busDriveModeRef.current,
+          showStopMarkers: showBusStopMarkersRef.current,
+        });
       }
 
       // D. Smooth Camera Follow, Screen Rotation Damping, Velocity Look-Ahead & Dynamic FOV
@@ -10069,13 +9486,32 @@ export const CityViewport3D: React.FC<CityViewport3DProps> = ({
       camOrbit.focusX = THREE.MathUtils.lerp(camOrbit.focusX, desiredFocusX, focusLerp);
       camOrbit.focusZ = THREE.MathUtils.lerp(camOrbit.focusZ, desiredFocusZ, focusLerp);
 
-      const horizDist = Math.sin(camOrbit.polar) * camOrbit.distance;
-      const camX = camOrbit.focusX + Math.sin(camOrbit.azimuth) * horizDist;
-      const camZ = camOrbit.focusZ + Math.cos(camOrbit.azimuth) * horizDist;
-      const camY = Math.max(1.25, Math.cos(camOrbit.polar) * camOrbit.distance + playerState.y * 0.35);
+      if (cameraViewModeRef.current === 'first_person') {
+        // 🥷 Ninja POV: Eye-level first-person perspective looking directly through the shinobi's eyes
+        const eyeHeight = 1.62 + playerState.y;
+        const forwardX = Math.sin(playerState.rotationY);
+        const forwardZ = Math.cos(playerState.rotationY);
+        camera.position.set(playerState.x + forwardX * 0.22, eyeHeight, playerState.z + forwardZ * 0.22);
+        camera.lookAt(
+          playerState.x + forwardX * 14,
+          eyeHeight + (camOrbit.polar - 1.5) * -7,
+          playerState.z + forwardZ * 14
+        );
+      } else if (cameraViewModeRef.current === 'satellite') {
+        // 🛰️ Orbital Satellite: Looking straight down from high orbit for tactical overview
+        camera.position.set(camOrbit.focusX, 92.0, camOrbit.focusZ + 0.1);
+        camera.lookAt(camOrbit.focusX, 0, camOrbit.focusZ);
+      } else {
+        // Chase, Action, Drone, Movie & Vista Views
+        const droneHover = cameraViewModeRef.current === 'drone' ? Math.sin(elapsed * 1.8) * 0.42 : 0;
+        const horizDist = Math.sin(camOrbit.polar) * camOrbit.distance;
+        const camX = camOrbit.focusX + Math.sin(camOrbit.azimuth) * horizDist;
+        const camZ = camOrbit.focusZ + Math.cos(camOrbit.azimuth) * horizDist;
+        const camY = Math.max(1.25, Math.cos(camOrbit.polar) * camOrbit.distance + playerState.y * 0.35 + droneHover);
 
-      camera.position.set(camX, camY, camZ);
-      camera.lookAt(camOrbit.focusX, camOrbit.lookAtY, camOrbit.focusZ);
+        camera.position.set(camX, camY, camZ);
+        camera.lookAt(camOrbit.focusX, camOrbit.lookAtY, camOrbit.focusZ);
+      }
 
       renderer.render(scene, camera);
     };
@@ -10104,1888 +9540,149 @@ export const CityViewport3D: React.FC<CityViewport3DProps> = ({
       {/* Three.js Canvas Mount */}
       <div ref={mountRef} className="w-full h-full cursor-grab active:cursor-grabbing" />
 
-      {/* Small Right-Edge Collapsible Tabs (Minimal footprint when closed so the 3D world is clearly visible!) */}
-      {!hideActionHud && !isGamepadMode && (
-        <div className="fixed top-3 right-0 z-25 flex flex-col items-end gap-1.5 pointer-events-auto">
-          {/* 1. Small Edge Tab: Transit, Bridge & Vehicles Side Panel Toggle */}
+      {/* Contextual Interactions: Benches/Chairs, Car, Bus */}
+      {/* 1. Stand Up (when seated on bench or chair) */}
+      {playerSittingSpot && (
+        <div className="fixed bottom-6 right-6 z-20 pointer-events-auto">
           <button
             type="button"
-            onClick={(e) => {
-              e.stopPropagation();
-              setIsTransitMenuOpen((prev) => {
-                const next = !prev;
-                if (next) {
-                  setIsBusStopVisualizerOpen(false);
-                  setIsBridgeHubOpen(false);
-                }
-                return next;
-              });
-            }}
-            className={`px-2.5 py-1.5 rounded-l-xl border border-r-0 text-[11px] font-bold flex items-center gap-1.5 shadow-xl backdrop-blur-xl transition active:scale-95 ${
-              isTransitMenuOpen
-                ? 'bg-cyan-400 text-slate-950 border-cyan-300'
-                : 'bg-slate-950/88 hover:bg-slate-900 text-cyan-200 border-cyan-400/45'
-            }`}
-            title="Tap to open or collapse the Transit, Bridge, Vehicles & Cities Side Panel"
+            onClick={() => callbacksRef.current.onPlayerStandUp?.()}
+            className="h-11 px-5 rounded-full bg-slate-900/90 hover:bg-slate-800 text-white font-semibold text-xs sm:text-sm backdrop-blur-md border border-emerald-400/40 shadow-xl flex items-center gap-2 active:scale-95 transition"
+            aria-label="Stand Up"
           >
-            <span>{isTransitMenuOpen ? '▸' : '◂'}</span>
-            <span>🧭 Transit &amp; Cities</span>
+            <span className="text-emerald-400 text-base">⬆️</span>
+            <span>Stand Up</span>
           </button>
-
-          {/* 2. Small Edge Tab: 3D Bus Stop Markers Quick Toggle & Station Map */}
-          <div className="flex items-center rounded-l-xl overflow-hidden border border-r-0 border-emerald-400/45 bg-slate-950/88 backdrop-blur-xl shadow-xl">
-            <button
-              type="button"
-              onClick={(e) => {
-                e.stopPropagation();
-                setShowBusStopMarkers((prev) => {
-                  const next = !prev;
-                  showBusStopMarkersRef.current = next;
-                  return next;
-                });
-              }}
-              className={`px-2 py-1 text-[10px] font-bold flex items-center gap-1 transition active:scale-95 ${
-                showBusStopMarkers
-                  ? 'bg-emerald-400 text-slate-950'
-                  : 'text-emerald-200 hover:bg-white/10'
-              }`}
-              title="Toggle 3D Bus Stop Markers, Holographic Beacons & Route Line across the 3D Map"
-            >
-              <span>🚏 Stops: {showBusStopMarkers ? 'ON' : 'OFF'}</span>
-            </button>
-            <button
-              type="button"
-              onClick={(e) => {
-                e.stopPropagation();
-                setIsBusStopVisualizerOpen((prev) => {
-                  const next = !prev;
-                  if (next) {
-                    setIsTransitMenuOpen(false);
-                    setIsBridgeHubOpen(false);
-                  }
-                  return next;
-                });
-              }}
-              className={`px-2 py-1 text-[10px] font-bold border-l border-emerald-400/35 transition ${
-                isBusStopVisualizerOpen
-                  ? 'bg-amber-400 text-slate-950'
-                  : 'text-emerald-200 hover:bg-emerald-500/25'
-              }`}
-              title="Open or collapse the 6 Bus Stops Side Panel"
-            >
-              <span>{isBusStopVisualizerOpen ? '▸' : '◂'} Map</span>
-            </button>
-          </div>
-
-          {/* 3. Small Edge Tab: Quick Cyber Car & Ninja Village Road Trip Access when walking */}
-          {!isRidingCyberCar && !isRidingBus && (
-            <div className="flex items-center rounded-l-xl overflow-hidden border border-r-0 border-amber-400/50 bg-slate-950/90 backdrop-blur-xl shadow-xl">
-              <button
-                type="button"
-                onClick={(e) => {
-                  e.stopPropagation();
-                  boardCyberCarActionRef.current?.(cyberCarCompanionId || 'hawa');
-                }}
-                className="px-2 py-1 text-[10px] font-bold text-cyan-300 hover:bg-cyan-500/20 flex items-center gap-1 transition active:scale-95"
-                title="Sit inside the Cyber-Valkyrie GT Supercar"
-              >
-                <span>🏎️ Sit in Car</span>
-              </button>
-              <button
-                type="button"
-                onClick={(e) => {
-                  e.stopPropagation();
-                  const goingToNinja = explorerZone !== 'ninja_village';
-                  summonCyberCarRef.current?.();
-                  boardCyberCarActionRef.current?.(cyberCarCompanionId || 'hawa');
-                  cyberCarTargetPointRef.current = goingToNinja ? [0, -852] : [0, -10.5];
-                  cyberCarDriveModeRef.current = 'destination';
-                  setCyberCarDriveMode('destination');
-                  toggleCyberCarMoveRef.current?.(true);
-                  setCyberCarDestLabel(
-                    goingToNinja
-                      ? '🍥 Road Trip → Hidden Leaf Ninja Village'
-                      : '🏡 Road Trip → Gemini City'
-                  );
-                }}
-                className="px-2 py-1 text-[10px] font-bold border-l border-white/15 text-orange-300 hover:bg-orange-500/20 flex items-center gap-1 transition active:scale-95"
-                title="Hop in the Cyber-Valkyrie GT Supercar and drive the scenic Northern Shinobi Highway to the Hidden Leaf Ninja Village!"
-              >
-                <span>
-                  {explorerZone === 'ninja_village'
-                    ? '🏡 Drive → Gemini City'
-                    : '🍥 Drive → Ninja Village'}
-                </span>
-              </button>
-              <button
-                type="button"
-                onClick={(e) => {
-                  e.stopPropagation();
-                  if (isBusParked || !isBusEngineOn) {
-                    startBusEngineRef.current?.();
-                  } else {
-                    parkBusAtDepotRef.current?.();
-                  }
-                }}
-                className={`px-2 py-1 text-[10px] font-bold border-l border-white/15 flex items-center gap-1 transition active:scale-95 ${
-                  isBusParked || !isBusEngineOn
-                    ? 'bg-emerald-400 text-slate-950'
-                    : 'text-amber-300 hover:bg-amber-500/20'
-                }`}
-                title={
-                  isBusParked || !isBusEngineOn
-                    ? 'Turn Bus Engine ON & Depart Parking Bay'
-                    : 'Stop & Park Bus in the 3D Bus Parking Bay until turned ON'
-                }
-              >
-                <span>{isBusParked || !isBusEngineOn ? '🔑 Start Bus' : '🚏 Park Bus'}</span>
-              </button>
-            </div>
-          )}
-
-          {/* 4. Small Edge Tab when Riding Cyberpunk Supercar (Never blocks center screen!) */}
-          {isRidingCyberCar && (
-            <div className="flex items-center rounded-l-xl overflow-hidden border border-r-0 border-cyan-400/60 bg-slate-950/92 backdrop-blur-xl shadow-xl">
-              <button
-                type="button"
-                onClick={(e) => {
-                  e.stopPropagation();
-                  setIsVehiclePanelCollapsed((prev) => !prev);
-                }}
-                className="px-2.5 py-1 text-[11px] font-bold text-cyan-300 hover:bg-white/10 flex items-center gap-1 transition"
-                title="Open or collapse Cyber-Valkyrie GT Cockpit Controls"
-              >
-                <span>
-                  {isVehiclePanelCollapsed ? '◂' : '▸'} 🏎️ Car ({cyberCarTelemetry.gear} ·{' '}
-                  {cyberCarTelemetry.speedKmh} km/h)
-                </span>
-              </button>
-              <button
-                type="button"
-                onClick={(e) => {
-                  e.stopPropagation();
-                  toggleCyberCarMoveRef.current?.();
-                }}
-                className={`px-2 py-1 text-[10px] font-extrabold transition ${
-                  isCyberCarMoving
-                    ? 'bg-amber-400 hover:bg-amber-300 text-slate-950'
-                    : 'bg-emerald-400 hover:bg-emerald-300 text-slate-950'
-                }`}
-                title={
-                  isCyberCarMoving
-                    ? 'Stop & Park the Cyber Car'
-                    : 'Press to Move the Cyber Car'
-                }
-              >
-                {isCyberCarMoving ? '🛑 Stop' : '▶️ Move'}
-              </button>
-              <button
-                type="button"
-                onClick={(e) => {
-                  e.stopPropagation();
-                  exitCyberCarActionRef.current?.();
-                }}
-                className="px-2 py-1 bg-rose-500 hover:bg-rose-400 text-white text-[10px] font-bold transition"
-                title="Step out of the Cyberpunk Supercar"
-              >
-                🚪 Exit
-              </button>
-            </div>
-          )}
-
-          {/* 5. Small Edge Tab when Riding 5-Passenger Bus (Never blocks center screen!) */}
-          {isRidingBus && !isRidingCyberCar && (
-            <div className="flex items-center rounded-l-xl overflow-hidden border border-r-0 border-amber-400/60 bg-slate-950/92 backdrop-blur-xl shadow-xl">
-              <button
-                type="button"
-                onClick={(e) => {
-                  e.stopPropagation();
-                  setIsVehiclePanelCollapsed((prev) => !prev);
-                }}
-                className="px-2.5 py-1 text-[11px] font-bold text-amber-300 hover:bg-white/10 flex items-center gap-1 transition"
-                title="Open or collapse 5-Passenger Bus Controls"
-              >
-                <span>
-                  {isVehiclePanelCollapsed ? '◂' : '▸'} 🚌 Bus ({busUiStatus.passengerIds.length}/5)
-                </span>
-              </button>
-              <button
-                type="button"
-                onClick={(e) => {
-                  e.stopPropagation();
-                  if (isBusParked || !isBusEngineOn) {
-                    startBusEngineRef.current?.();
-                  } else {
-                    stopAndParkBusRef.current?.();
-                  }
-                }}
-                className={`px-2 py-1 text-[10px] font-extrabold transition ${
-                  isBusParked || !isBusEngineOn
-                    ? 'bg-emerald-400 text-slate-950'
-                    : 'bg-amber-400 text-slate-950'
-                }`}
-              >
-                {isBusParked || !isBusEngineOn ? '🔑 Turn ON' : '🛑 Stop/Park'}
-              </button>
-              <button
-                type="button"
-                onClick={(e) => {
-                  e.stopPropagation();
-                  setIsRidingBus(false);
-                  isRidingBusRef.current = false;
-                }}
-                className="px-2 py-1 bg-rose-500 hover:bg-rose-400 text-white text-[10px] font-bold transition"
-                title="Exit the 5-Passenger Bus"
-              >
-                🚪 Exit
-              </button>
-            </div>
-          )}
         </div>
       )}
 
-      {/* Slide-Out Right Side Panel: Transit, Bridge, Vehicles & Cities (Opens when [🧭 Transit & Cities] tab is tapped) */}
-      {isTransitMenuOpen && !hideActionHud && (
-        <div className="fixed top-14 right-0 z-30 w-[86vw] max-w-[340px] max-h-[80dvh] rounded-l-2xl bg-slate-950/95 backdrop-blur-xl border border-r-0 border-cyan-400/50 shadow-2xl text-slate-100 flex flex-col overflow-hidden pointer-events-auto">
-          <div className="px-3.5 py-2.5 border-b border-white/10 bg-slate-900/80 flex items-center justify-between gap-2">
-            <div className="min-w-0">
-              <div className="text-[10px] font-bold uppercase tracking-wider text-cyan-300">
-                {explorerZone === 'ninja_village'
-                  ? '🍥 Hidden Leaf Ninja Village'
-                  : explorerZone === 'shinobi_highway'
-                  ? '🛣️ Northern Shinobi Highway'
-                  : explorerZone === 'neo_horizon'
-                  ? '🏙️ Neo-Horizon City'
-                  : explorerZone === 'suspension_bridge'
-                  ? '🌉 Golden Horizon Bridge'
-                  : '🏡 Gemini City'}
-              </div>
-              <h3 className="font-display text-xs font-bold text-white truncate">
-                Transit, Bridge &amp; Vehicles
-              </h3>
-            </div>
-            <button
-              type="button"
-              onClick={() => setIsTransitMenuOpen(false)}
-              className="px-2 py-1 rounded-lg bg-white/10 hover:bg-white/20 text-xs font-bold text-cyan-300 flex items-center gap-1 transition"
-              title="Collapse Side Panel"
-            >
-              <span>Collapse ▸</span>
-            </button>
-          </div>
-
-          <div className="p-3 space-y-2.5 overflow-y-auto">
-            <div className="grid grid-cols-2 gap-1.5">
-              <button
-                type="button"
-                onClick={(e) => {
-                  e.stopPropagation();
-                  travelToSpotRef.current?.(99, 0, true);
-                  setIsTransitMenuOpen(false);
-                  setIsBridgeHubOpen(true);
-                  onTriggerBridgeReflections?.(
-                    bridgeReflectionTheme,
-                    explorerZone === 'neo_horizon' ? 'to_gemini_city' : 'to_neo_horizon'
-                  );
-                }}
-                className="p-2 rounded-xl bg-white/10 hover:bg-white/20 text-orange-200 text-xs font-bold flex items-center justify-center gap-1 transition active:scale-95"
-              >
-                <span>🌉 Bridge</span>
-              </button>
-
-              <button
-                type="button"
-                onClick={(e) => {
-                  e.stopPropagation();
-                  setIsTransitMenuOpen(false);
-                  triggerBridgeFastTravelRef.current?.();
-                }}
-                className="p-2 rounded-xl bg-gradient-to-r from-amber-400 to-cyan-400 hover:from-amber-300 hover:to-cyan-300 text-slate-950 text-xs font-bold flex items-center justify-center gap-1 shadow-sm transition active:scale-95"
-              >
-                <Zap className="w-3.5 h-3.5 stroke-[2.6]" />
-                <span>Fast Travel</span>
-              </button>
-
-              <button
-                type="button"
-                onClick={(e) => {
-                  e.stopPropagation();
-                  setIsTransitMenuOpen(false);
-                  setIsBridgeHubOpen(true);
-                  onTriggerBridgeReflections?.(
-                    bridgeReflectionTheme,
-                    explorerZone === 'neo_horizon' ? 'to_gemini_city' : 'to_neo_horizon'
-                  );
-                }}
-                className="p-2 rounded-xl bg-fuchsia-500/20 hover:bg-fuchsia-500/30 border border-fuchsia-400/40 text-fuchsia-200 text-xs font-bold flex items-center justify-center gap-1 transition active:scale-95"
-              >
-                <MessageSquare className="w-3.5 h-3.5" />
-                <span>AI Reflections</span>
-              </button>
-
-              <button
-                type="button"
-                onClick={(e) => {
-                  e.stopPropagation();
-                  setIsTransitMenuOpen(false);
-                  if (explorerZone === 'neo_horizon') {
-                    travelToSpotRef.current?.(188, 0, true);
-                  } else {
-                    travelToSpotRef.current?.(184, 0, false);
-                  }
-                }}
-                className="p-2 rounded-xl bg-cyan-500/20 hover:bg-cyan-500/30 border border-cyan-400/40 text-cyan-200 text-xs font-bold flex items-center justify-center gap-1 transition active:scale-95"
-              >
-                <span>🏙️ 2nd City</span>
-              </button>
-
-              <button
-                type="button"
-                onClick={(e) => {
-                  e.stopPropagation();
-                  setIsTransitMenuOpen(false);
-                  travelToSpotRef.current?.(0, 6, false);
-                }}
-                className="p-2 rounded-xl bg-amber-400/20 hover:bg-amber-400/30 border border-amber-400/40 text-amber-200 text-xs font-bold flex items-center justify-center gap-1 transition active:scale-95 col-span-2"
-              >
-                <span>🏡 Return to Gemini City Park</span>
-              </button>
-
-              <button
-                type="button"
-                onClick={(e) => {
-                  e.stopPropagation();
-                  setIsTransitMenuOpen(false);
-                  summonCyberCarRef.current?.();
-                  boardCyberCarActionRef.current?.(cyberCarCompanionId || 'hawa');
-                  cyberCarTargetPointRef.current = [0, -852];
-                  cyberCarDriveModeRef.current = 'destination';
-                  setCyberCarDriveMode('destination');
-                  toggleCyberCarMoveRef.current?.(true);
-                  setCyberCarDestLabel('🍥 Road Trip → Hidden Leaf Ninja Village');
-                }}
-                className="p-2 rounded-xl bg-gradient-to-r from-orange-500 to-red-500 hover:from-orange-400 hover:to-red-400 text-white text-xs font-extrabold flex items-center justify-center gap-1.5 shadow-md transition active:scale-95 col-span-2"
-              >
-                <span>🍥 Road Trip by Car → Hidden Leaf Ninja Village</span>
-              </button>
-            </div>
-
-            <div className="pt-2 border-t border-white/10 space-y-1.5">
-              <div className="flex items-center justify-between text-[10px] font-bold uppercase tracking-wider text-slate-400">
-                <span>Vehicles, Parking &amp; Traffic Lights</span>
-                <span className="text-emerald-300 font-mono">
-                  🚦{' '}
-                  {trafficSignalPhase === 'ns_green'
-                    ? 'NS 🟢 / EW 🔴'
-                    : trafficSignalPhase === 'ns_yellow'
-                    ? 'NS 🟡 / EW 🔴'
-                    : trafficSignalPhase === 'ew_green'
-                    ? 'NS 🔴 / EW 🟢'
-                    : 'NS 🔴 / EW 🟡'}
-                </span>
-              </div>
-              <div className="grid grid-cols-2 gap-1.5">
-                <button
-                  type="button"
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    setIsTransitMenuOpen(false);
-                    setIsVehiclePanelCollapsed(false);
-                    if (isRidingCyberCar) {
-                      exitCyberCarActionRef.current?.();
-                    } else {
-                      boardCyberCarActionRef.current?.(cyberCarCompanionId || 'hawa');
-                    }
-                  }}
-                  className={`p-2 rounded-xl text-xs font-bold flex items-center justify-center gap-1 transition active:scale-95 ${
-                    isRidingCyberCar
-                      ? 'bg-rose-500 text-white'
-                      : 'bg-gradient-to-r from-cyan-400 to-blue-500 text-slate-950'
-                  }`}
-                >
-                  <span>{isRidingCyberCar ? '🏎️ Exit Car 🚪' : '🏎️ Sit in Cyber Car'}</span>
-                </button>
-
-                <button
-                  type="button"
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    setIsTransitMenuOpen(false);
-                    setIsVehiclePanelCollapsed(false);
-                    if (isRidingBus) {
-                      setIsRidingBus(false);
-                      isRidingBusRef.current = false;
-                    } else {
-                      setIsRidingCyberCar(false);
-                      isRidingCyberCarRef.current = false;
-                      setIsRidingBus(true);
-                      isRidingBusRef.current = true;
-                    }
-                  }}
-                  className={`p-2 rounded-xl text-xs font-bold flex items-center justify-center gap-1 transition active:scale-95 ${
-                    isRidingBus
-                      ? 'bg-amber-400 text-slate-950'
-                      : 'bg-amber-500/20 border border-amber-400/45 text-amber-200'
-                  }`}
-                >
-                  <span>🚌 Sit in Bus ({busUiStatus.passengerIds.length}/5)</span>
-                </button>
-
-                <button
-                  type="button"
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    parkBusAtDepotRef.current?.();
-                  }}
-                  className="p-2 rounded-xl bg-amber-500/20 hover:bg-amber-500/30 border border-amber-400/40 text-amber-200 text-[11px] font-bold flex items-center justify-center gap-1 transition active:scale-95"
-                >
-                  <span>🅿️ Park Bus at Depot</span>
-                </button>
-
-                <button
-                  type="button"
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    if (isBusParked || !isBusEngineOn) {
-                      startBusEngineRef.current?.();
-                    } else {
-                      stopAndParkBusRef.current?.();
-                    }
-                  }}
-                  className={`p-2 rounded-xl text-[11px] font-bold flex items-center justify-center gap-1 transition active:scale-95 ${
-                    isBusParked || !isBusEngineOn
-                      ? 'bg-emerald-400 text-slate-950'
-                      : 'bg-rose-500/25 border border-rose-400/40 text-rose-200'
-                  }`}
-                >
-                  <span>
-                    {isBusParked || !isBusEngineOn ? '🔑 Turn Bus ON' : '🛑 Stop Bus Engine'}
-                  </span>
-                </button>
-              </div>
-
-              <button
-                type="button"
-                onClick={(e) => {
-                  e.stopPropagation();
-                  setIsTransitMenuOpen(false);
-                  setIsBusStopVisualizerOpen(true);
-                }}
-                className="w-full p-2 rounded-xl bg-emerald-500/20 hover:bg-emerald-500/30 border border-emerald-400/45 text-emerald-200 text-xs font-bold flex items-center justify-center gap-1.5 transition active:scale-95"
-              >
-                <span>🚏 Open 6 Bus Stops &amp; Bus Parking Bay Control</span>
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
-
-      {/* 3D Bus Stop Markers, Bus Parking Bay & Transit Network Control Side Panel (Slides from Right Edge) */}
-      {isBusStopVisualizerOpen && !hideActionHud && (
-        <div className="fixed top-14 right-0 w-[88vw] max-w-[380px] max-h-[80dvh] z-30 rounded-l-2xl bg-slate-950/95 backdrop-blur-xl border border-r-0 border-emerald-400/50 shadow-2xl text-slate-100 flex flex-col overflow-hidden pointer-events-auto">
-          <div className="px-4 py-3 border-b border-white/10 bg-gradient-to-r from-emerald-500/20 via-slate-900 to-amber-500/20 flex items-start justify-between gap-2">
-            <div>
-              <div className="flex items-center gap-1.5 text-[11px] font-semibold text-emerald-300">
-                <span>🚏 3D Bus &amp; Parking Depot</span>
-                <span>·</span>
-                <span className="text-amber-300">
-                  Engine: {isBusEngineOn && !isBusParked ? '🟢 ON' : '🔴 PARKED / OFF'}
-                </span>
-              </div>
-              <h3 className="font-display text-sm font-bold text-white mt-0.5">
-                Bus Stop / Park Depot &amp; Proximity Boarding
-              </h3>
-            </div>
-            <button
-              type="button"
-              onClick={() => setIsBusStopVisualizerOpen(false)}
-              className="px-2 py-1 rounded-xl bg-white/10 hover:bg-white/20 text-xs font-bold text-emerald-300 flex items-center gap-1 transition"
-              title="Collapse Bus Stops Panel to Side"
-            >
-              <span>▸</span>
-              <X className="w-3.5 h-3.5" />
-            </button>
-          </div>
-
-          {/* Bus Stop / Park Depot & Engine Master Controls */}
-          <div className="p-3 border-b border-white/10 bg-slate-900/75 space-y-2">
-            <div className="text-[11px] text-slate-300">
-              🚌 Status:{' '}
-              <strong className="text-amber-300">{busUiStatus.stopName}</strong> (
-              {busUiStatus.passengerIds.length}/5 seats · NPCs must be &lt;6.8m to board)
-            </div>
-
-            <div className="grid grid-cols-2 gap-1.5">
-              <button
-                type="button"
-                onClick={() => {
-                  if (isBusParked || !isBusEngineOn) {
-                    startBusEngineRef.current?.();
-                  } else {
-                    stopAndParkBusRef.current?.();
-                  }
-                }}
-                className={`py-1.5 px-2.5 rounded-xl text-xs font-extrabold flex items-center justify-center gap-1 shadow-md transition active:scale-95 ${
-                  isBusParked || !isBusEngineOn
-                    ? 'bg-gradient-to-r from-emerald-400 to-cyan-400 text-slate-950'
-                    : 'bg-rose-500 hover:bg-rose-400 text-white'
-                }`}
-              >
-                <span>
-                  {isBusParked || !isBusEngineOn
-                    ? '🔑 Turn Bus ON & Move'
-                    : '🛑 Stop & Park Bus Here'}
-                </span>
-              </button>
-
-              <button
-                type="button"
-                onClick={() => parkBusAtDepotRef.current?.()}
-                className="py-1.5 px-2.5 rounded-xl bg-amber-400 hover:bg-amber-300 text-slate-950 text-xs font-extrabold flex items-center justify-center gap-1 shadow-md transition active:scale-95"
-                title="Park the Bus inside the 3D Bus Parking Bay on West Grand Ave until you turn it ON"
-              >
-                <span>🅿️ Park at Bus Depot</span>
-              </button>
-
-              <button
-                type="button"
-                onClick={() => triggerBusStopNowRef.current?.()}
-                className="py-1 px-2 rounded-lg bg-cyan-500/25 hover:bg-cyan-500/35 border border-cyan-400/40 text-cyan-200 text-[11px] font-bold transition"
-              >
-                🚏 Stop 8s (Open Doors)
-              </button>
-
-              <button
-                type="button"
-                onClick={() => boardAllFiveBusRef.current?.()}
-                className="py-1 px-2 rounded-lg bg-emerald-500/25 hover:bg-emerald-500/35 border border-emerald-400/40 text-emerald-200 text-[11px] font-bold transition"
-                title="Only NPCs within 6.8m of the bus can board!"
-              >
-                👥 Board Close NPCs (&lt;6.8m)
-              </button>
-            </div>
-
-            <div className="flex items-center justify-between gap-2 pt-1 border-t border-white/10">
-              <div className="text-[11px] font-semibold text-slate-300">
-                3D Bus Stop Beacons &amp; Route Line
-              </div>
-              <button
-                type="button"
-                onClick={() => {
-                  setShowBusStopMarkers((prev) => {
-                    const next = !prev;
-                    showBusStopMarkersRef.current = next;
-                    return next;
-                  });
-                }}
-                className={`px-2.5 py-0.5 rounded-lg text-[10px] font-bold transition ${
-                  showBusStopMarkers
-                    ? 'bg-emerald-400 text-slate-950'
-                    : 'bg-slate-800 text-slate-300 border border-white/15'
-                }`}
-              >
-                {showBusStopMarkers ? '👁️ ON' : '🙈 OFF'}
-              </button>
-            </div>
-          </div>
-
-          {/* List of all 6 3D Bus Stops across Gemini City, Bridge & Cyber Horizon */}
-          <div className="p-3 space-y-2 overflow-y-auto">
-            {BUS_STOP_STATIONS.map((stop) => {
-              const isBusStoppedHere = busUiStatus.activeStopId === stop.id;
-              const isNextStop = !isBusStoppedHere && busUiStatus.nextStopId === stop.id;
-              return (
-                <div
-                  key={stop.id}
-                  className={`p-2.5 rounded-xl border transition ${
-                    isBusStoppedHere
-                      ? 'bg-emerald-950/60 border-emerald-400/70 shadow-md'
-                      : isNextStop
-                      ? 'bg-amber-950/40 border-amber-400/50'
-                      : 'bg-slate-900/90 border-white/10'
-                  }`}
-                >
-                  <div className="flex items-center justify-between gap-2">
-                    <div className="flex items-center gap-2 min-w-0">
-                      <span
-                        className="px-2 py-0.5 rounded-lg text-[10px] font-mono font-extrabold text-slate-950 shrink-0"
-                        style={{ backgroundColor: stop.accentColor }}
-                      >
-                        STOP {stop.code}
-                      </span>
-                      <div className="min-w-0">
-                        <div className="text-xs font-bold text-white truncate">
-                          {stop.name}
-                        </div>
-                        <div className="text-[10px] text-slate-400">
-                          {stop.zone} · ({stop.x.toFixed(0)}, {stop.z.toFixed(0)})
-                        </div>
-                      </div>
-                    </div>
-
-                    {isBusStoppedHere ? (
-                      <span className="px-2 py-0.5 rounded-full bg-emerald-400 text-slate-950 text-[9px] font-extrabold uppercase tracking-wider shrink-0">
-                        🚌 Doors Open
-                      </span>
-                    ) : isNextStop ? (
-                      <span className="px-2 py-0.5 rounded-full bg-amber-400/25 border border-amber-400/50 text-amber-300 text-[9px] font-bold uppercase tracking-wider shrink-0">
-                        🔜 Next Stop
-                      </span>
-                    ) : null}
-                  </div>
-
-                  <div className="flex items-center gap-1.5 mt-2">
-                    <button
-                      type="button"
-                      onClick={() => {
-                        travelToSpotRef.current?.(stop.shelterX, stop.shelterZ, true);
-                      }}
-                      className="flex-1 py-1 px-2 rounded-lg bg-white/10 hover:bg-white/20 text-slate-200 text-[10px] font-semibold transition active:scale-95"
-                    >
-                      🚶 Walk to Shelter
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        dispatchBusToStopRef.current?.(stop.id, true);
-                      }}
-                      className="flex-1 py-1 px-2 rounded-lg bg-gradient-to-r from-emerald-400 to-cyan-400 hover:from-emerald-300 hover:to-cyan-300 text-slate-950 text-[10px] font-bold transition active:scale-95"
-                      title="Summon & pause the 5-passenger bus at this stop for resident pickup/drop-off"
-                    >
-                      🚌 Pause Bus Here (Pickup/Drop)
-                    </button>
-                  </div>
-                </div>
-              );
-            })}
-          </div>
-        </div>
-      )}
-
-      {/* Cyberpunk Supercar Interactive Cockpit Side Panel (Slides from Right Edge when not collapsed!) */}
-      {isRidingCyberCar && !isVehiclePanelCollapsed && !hideActionHud && (
-        <div className="fixed top-28 right-0 z-30 w-[88vw] max-w-[360px] p-3 rounded-l-2xl bg-slate-950/95 backdrop-blur-xl border border-r-0 border-cyan-400/60 shadow-2xl text-white pointer-events-auto space-y-2.5">
-          <div className="flex items-center justify-between gap-2">
-            <div className="min-w-0">
-              <div className="flex items-center gap-1.5 text-xs font-display font-bold text-cyan-300 truncate">
-                <span>🏎️ CYBER-VALKYRIE GT COCKPIT</span>
-                <span className="px-1.5 py-0.5 rounded bg-cyan-400/20 border border-cyan-400/50 text-[10px] font-mono text-cyan-200">
-                  GEAR {cyberCarTelemetry.gear} · {cyberCarTelemetry.speedKmh} KM/H
-                </span>
-              </div>
-              <div className="text-[11px] text-slate-300 truncate mt-0.5">
-                {cyberCarDestLabel}
-              </div>
-            </div>
-            <button
-              type="button"
-              onClick={() => setIsVehiclePanelCollapsed(true)}
-              className="px-2 py-1 rounded-lg bg-white/10 hover:bg-white/20 text-[11px] font-bold text-cyan-300 shrink-0 transition"
-              title="Collapse cockpit panel to right edge"
-            >
-              Collapse ▸
-            </button>
-          </div>
-
-          {/* Primary Move / Stop Ignition Button — Car ONLY moves when seated inside and this button is pressed! */}
-          <button
-            type="button"
-            onClick={() => toggleCyberCarMoveRef.current?.()}
-            className={`w-full py-2.5 px-3 rounded-xl font-display font-extrabold text-xs shadow-lg flex items-center justify-center gap-2 transition active:scale-95 ${
-              isCyberCarMoving
-                ? 'bg-gradient-to-r from-amber-400 to-rose-500 text-slate-950'
-                : 'bg-gradient-to-r from-emerald-400 via-cyan-400 to-blue-500 text-slate-950 animate-pulse'
-            }`}
-          >
-            <span>
-              {isCyberCarMoving
-                ? '🛑 STOP & PARK CYBER CAR (GEAR: P)'
-                : '▶️ PRESS TO MOVE CYBER CAR (START DRIVING)'}
-            </span>
-          </button>
-
-          {/* Gullwing Doors, Active Aero Spoiler & Companion Controls */}
-          <div className="grid grid-cols-3 gap-1.5">
+      {/* 2. Sit / Relax (when approaching a bench or chair) */}
+      {!playerSittingSpot &&
+        !isRidingCyberCar &&
+        !isRidingBus &&
+        contextualInteraction.type === 'seat' && (
+          <div className="fixed bottom-6 right-6 z-20 pointer-events-auto">
             <button
               type="button"
               onClick={() => {
-                setCyberCarDoorsOpen((prev) => !prev);
+                if (contextualInteraction.seatInfo) {
+                  callbacksRef.current.onSelectSeat?.(contextualInteraction.seatInfo);
+                }
               }}
-              className={`px-2 py-1.5 rounded-xl text-[10px] font-bold border transition active:scale-95 ${
-                cyberCarDoorsOpen
-                  ? 'bg-cyan-400 text-slate-950 border-cyan-300'
-                  : 'bg-white/10 text-cyan-200 border-white/15'
-              }`}
+              className="h-11 px-5 rounded-full bg-slate-900/90 hover:bg-slate-800 text-white font-semibold text-xs sm:text-sm backdrop-blur-md border border-amber-400/40 shadow-xl flex items-center gap-2 active:scale-95 transition"
+              aria-label="Sit or Relax on bench"
             >
-              🚪 Doors: {cyberCarDoorsOpen ? 'OPEN' : 'SHUT'}
+              <span className="text-base">🪑</span>
+              <span>Sit / Relax</span>
             </button>
+          </div>
+        )}
 
+      {/* 3. Enter Car (when approaching the supercar) */}
+      {!playerSittingSpot &&
+        !isRidingCyberCar &&
+        !isRidingBus &&
+        contextualInteraction.type === 'car' && (
+          <div className="fixed bottom-6 right-6 z-20 pointer-events-auto">
             <button
               type="button"
-              onClick={() => {
-                setCyberCarWingDeployed((prev) => !prev);
-              }}
-              className={`px-2 py-1.5 rounded-xl text-[10px] font-bold border transition active:scale-95 ${
-                cyberCarWingDeployed
-                  ? 'bg-fuchsia-400 text-slate-950 border-fuchsia-300'
-                  : 'bg-white/10 text-fuchsia-200 border-white/15'
-              }`}
+              onClick={() => boardCyberCarActionRef.current?.()}
+              className="h-11 px-5 rounded-full bg-cyan-950/90 hover:bg-cyan-900 text-white font-semibold text-xs sm:text-sm backdrop-blur-md border border-cyan-400/40 shadow-xl flex items-center gap-2 active:scale-95 transition"
+              aria-label="Enter Car"
             >
-              🪽 Wing: {cyberCarWingDeployed ? 'UP' : 'AUTO'}
+              <span className="text-base">🏎️</span>
+              <span>Enter Car</span>
             </button>
+          </div>
+        )}
 
+      {/* 4. In-Car Controls (when seated inside supercar) */}
+      {isRidingCyberCar && (
+        <div className="fixed bottom-6 right-6 z-20 pointer-events-auto flex flex-col items-end gap-2">
+          <div className="px-3.5 py-1.5 rounded-full bg-slate-950/90 backdrop-blur-md border border-cyan-500/30 text-white text-xs font-semibold flex items-center gap-2 shadow-lg">
+            <span className="w-2 h-2 rounded-full bg-cyan-400 animate-pulse" />
+            <span>🏎️ {cyberCarTelemetry.speedKmh} km/h</span>
+            <span className="text-slate-400">·</span>
+            <span className="text-cyan-300">Gear {cyberCarTelemetry.gear}</span>
+          </div>
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={() => toggleCyberCarMoveRef.current?.()}
+              className={`h-11 px-4 rounded-full font-semibold text-xs sm:text-sm backdrop-blur-md border shadow-xl flex items-center gap-1.5 active:scale-95 transition ${
+                isCyberCarMoving
+                  ? 'bg-rose-950/90 hover:bg-rose-900 text-white border-rose-500/40'
+                  : 'bg-emerald-950/90 hover:bg-emerald-900 text-white border-emerald-500/40'
+              }`}
+              aria-label={isCyberCarMoving ? 'Stop Car' : 'Drive Car'}
+            >
+              <span>{isCyberCarMoving ? '⏹️ Stop' : '▶️ Drive'}</span>
+            </button>
             <button
               type="button"
               onClick={() => exitCyberCarActionRef.current?.()}
-              className="px-2 py-1.5 rounded-xl bg-rose-500 hover:bg-rose-400 text-white font-display font-bold text-[10px] shadow-md transition active:scale-95"
+              className="h-11 px-4 rounded-full bg-slate-900/90 hover:bg-slate-800 text-white font-semibold text-xs sm:text-sm backdrop-blur-md border border-white/20 shadow-xl flex items-center gap-1.5 active:scale-95 transition"
+              aria-label="Exit Car"
             >
-              🚪 Step Out
-            </button>
-          </div>
-
-          <div className="flex items-center gap-1.5">
-            <button
-              type="button"
-              onClick={() => {
-                const companionOrder = ['hawa', 'amie', 'iysha', 'sana', 'maya', 'aria', null];
-                const curIdx = companionOrder.indexOf(cyberCarCompanionId);
-                const nextComp = companionOrder[(curIdx + 1) % companionOrder.length];
-                setCyberCarCompanionId(nextComp);
-                cyberCarCompanionIdRef.current = nextComp;
-              }}
-              className="flex-1 px-2.5 py-1.5 rounded-xl bg-rose-500/25 hover:bg-rose-500/35 border border-rose-400/40 text-rose-200 text-[11px] font-bold transition active:scale-95"
-              title="Choose who sits beside you in the passenger bucket seat"
-            >
-              ❤️ Co-Pilot Seat:{' '}
-              {cyberCarCompanionId
-                ? characters.find((c) => c.id === cyberCarCompanionId)?.name || 'Hawa'
-                : 'Solo (No Passenger)'}
-            </button>
-          </div>
-
-          <div className="grid grid-cols-2 gap-1.5 pt-1.5 border-t border-white/10">
-            <button
-              type="button"
-              onClick={() => {
-                cyberCarTargetPointRef.current = null;
-                cyberCarDriveModeRef.current = 'manual';
-                setCyberCarDriveMode('manual');
-                toggleCyberCarMoveRef.current?.(true);
-                setCyberCarDestLabel('Manual Steering — Use Joystick / WASD!');
-              }}
-              className={`px-2 py-1.5 rounded-lg text-[11px] font-bold transition ${
-                cyberCarDriveMode === 'manual'
-                  ? 'bg-emerald-400 text-slate-950'
-                  : 'bg-white/10 hover:bg-white/20 text-emerald-200'
-              }`}
-            >
-              🕹️ Manual Drive
-            </button>
-            <button
-              type="button"
-              onClick={() => {
-                cyberCarTargetPointRef.current = null;
-                cyberCarDriveModeRef.current = 'grand_tour';
-                setCyberCarDriveMode('grand_tour');
-                toggleCyberCarMoveRef.current?.(true);
-                setCyberCarDestLabel('Whole-Map Auto Tour (All Cities)');
-              }}
-              className={`px-2 py-1.5 rounded-lg text-[11px] font-bold transition ${
-                cyberCarDriveMode === 'grand_tour'
-                  ? 'bg-cyan-400 text-slate-950'
-                  : 'bg-white/10 hover:bg-white/20 text-cyan-200'
-              }`}
-            >
-              🌍 Auto-Cruise Tour
-            </button>
-            <button
-              type="button"
-              onClick={() => {
-                cyberCarTargetPointRef.current = [184, 1.65];
-                cyberCarDriveModeRef.current = 'destination';
-                setCyberCarDriveMode('destination');
-                toggleCyberCarMoveRef.current?.(true);
-                setCyberCarDestLabel('Driving → Cyber Horizon (City 2)');
-              }}
-              className="px-2 py-1.5 rounded-lg bg-fuchsia-500/25 hover:bg-fuchsia-500/40 border border-fuchsia-400/40 text-fuchsia-200 text-[11px] font-bold transition"
-            >
-              🏙️ Cyber Horizon
-            </button>
-            <button
-              type="button"
-              onClick={() => {
-                cyberCarTargetPointRef.current = [99, 1.65];
-                cyberCarDriveModeRef.current = 'destination';
-                setCyberCarDriveMode('destination');
-                toggleCyberCarMoveRef.current?.(true);
-                setCyberCarDestLabel('Driving → Golden Horizon Bridge');
-              }}
-              className="px-2 py-1.5 rounded-lg bg-orange-500/25 hover:bg-orange-500/40 border border-orange-400/40 text-orange-200 text-[11px] font-bold transition"
-            >
-              🌉 Bridge Mid-Span
-            </button>
-            <button
-              type="button"
-              onClick={() => {
-                cyberCarTargetPointRef.current = [10.5, 5.2];
-                cyberCarDriveModeRef.current = 'destination';
-                setCyberCarDriveMode('destination');
-                toggleCyberCarMoveRef.current?.(true);
-                setCyberCarDestLabel('Driving → Gemini Central Park');
-              }}
-              className="px-2 py-1.5 rounded-lg bg-emerald-500/25 hover:bg-emerald-500/40 border border-emerald-400/40 text-emerald-200 text-[11px] font-bold transition"
-            >
-              ⛲ Gemini Park
-            </button>
-            <button
-              type="button"
-              onClick={() => {
-                cyberCarTargetPointRef.current = [-10.5, 10.5];
-                cyberCarDriveModeRef.current = 'destination';
-                setCyberCarDriveMode('destination');
-                toggleCyberCarMoveRef.current?.(true);
-                setCyberCarDestLabel('Driving → Sunbeam Espresso Café');
-              }}
-              className="px-2 py-1.5 rounded-lg bg-amber-500/25 hover:bg-amber-500/40 border border-amber-400/40 text-amber-200 text-[11px] font-bold transition"
-            >
-              ☕ Sunbeam Café
-            </button>
-            <button
-              type="button"
-              onClick={() => {
-                cyberCarTargetPointRef.current = [0, -852];
-                cyberCarDriveModeRef.current = 'destination';
-                setCyberCarDriveMode('destination');
-                toggleCyberCarMoveRef.current?.(true);
-                setCyberCarDestLabel('🍥 Road Trip → Hidden Leaf Ninja Village');
-              }}
-              className="px-2 py-1.5 rounded-lg bg-gradient-to-r from-orange-500/35 to-red-500/35 hover:from-orange-500/50 hover:to-red-500/50 border border-orange-400/50 text-orange-200 text-[11px] font-extrabold transition"
-            >
-              🍥 Ninja Village
-            </button>
-            <button
-              type="button"
-              onClick={() => {
-                cyberCarTargetPointRef.current = [18, -822];
-                cyberCarDriveModeRef.current = 'destination';
-                setCyberCarDriveMode('destination');
-                toggleCyberCarMoveRef.current?.(true);
-                setCyberCarDestLabel('🍜 Driving → Ichiraku Ramen (Hidden Leaf)');
-              }}
-              className="px-2 py-1.5 rounded-lg bg-red-500/25 hover:bg-red-500/40 border border-red-400/40 text-red-200 text-[11px] font-bold transition"
-            >
-              🍜 Ichiraku Ramen
+              <span>🚪 Exit Car</span>
             </button>
           </div>
         </div>
       )}
 
-      {/* 5-Passenger Autonomous Bus Interactive Side Panel (Slides from Right Edge when not collapsed!) */}
-      {isRidingBus && !isRidingCyberCar && !isVehiclePanelCollapsed && !hideActionHud && (
-        <div className="fixed top-28 right-0 z-30 w-[88vw] max-w-[360px] p-3 rounded-l-2xl bg-slate-950/95 backdrop-blur-xl border border-r-0 border-amber-400/60 shadow-2xl text-white pointer-events-auto space-y-2">
-          <div className="flex items-start justify-between gap-2">
-            <div className="min-w-0">
-              <div className="text-xs font-display font-bold text-amber-300 truncate">
-                🚌 5-PASSENGER LUXURY COACH ({busUiStatus.passengerIds.length}/5)
-              </div>
-              <div className="text-[11px] text-slate-300 mt-0.5 truncate">
-                {busUiStatus.stopName}
-              </div>
-            </div>
+      {/* 5. Enter Bus (when approaching the transit coach) */}
+      {!playerSittingSpot &&
+        !isRidingCyberCar &&
+        !isRidingBus &&
+        contextualInteraction.type === 'bus' && (
+          <div className="fixed bottom-6 right-6 z-20 pointer-events-auto">
             <button
               type="button"
-              onClick={() => setIsVehiclePanelCollapsed(true)}
-              className="px-2 py-1 rounded-lg bg-white/10 hover:bg-white/20 text-[11px] font-bold text-amber-300 shrink-0 transition"
-              title="Collapse bus panel to right edge"
+              onClick={() => boardBusActionRef.current?.()}
+              className="h-11 px-5 rounded-full bg-amber-950/90 hover:bg-amber-900 text-white font-semibold text-xs sm:text-sm backdrop-blur-md border border-amber-400/40 shadow-xl flex items-center gap-2 active:scale-95 transition"
+              aria-label="Enter Bus"
             >
-              Collapse ▸
+              <span className="text-base">🚌</span>
+              <span>Enter Bus</span>
             </button>
           </div>
+        )}
 
-          <div className="grid grid-cols-2 gap-1.5">
+      {/* 6. In-Bus Controls (when seated inside bus) */}
+      {isRidingBus && (
+        <div className="fixed bottom-6 right-6 z-20 pointer-events-auto flex flex-col items-end gap-2">
+          <div className="px-3.5 py-1.5 rounded-full bg-slate-950/90 backdrop-blur-md border border-amber-500/30 text-white text-xs font-semibold flex items-center gap-2 shadow-lg max-w-[280px]">
+            <span className="w-2 h-2 rounded-full bg-amber-400 animate-pulse" />
+            <span>🚌 {busUiStatus.speedKmh} km/h</span>
+            <span className="text-slate-400">·</span>
+            <span className="text-amber-300 truncate">{busUiStatus.stopName}</span>
+          </div>
+          <div className="flex items-center gap-2">
             <button
               type="button"
               onClick={() => {
-                if (isBusParked || !isBusEngineOn) {
-                  startBusEngineRef.current?.();
-                } else {
-                  stopAndParkBusRef.current?.();
-                }
-              }}
-              className={`px-2 py-1.5 rounded-xl text-[11px] font-extrabold transition active:scale-95 ${
-                isBusParked || !isBusEngineOn
-                  ? 'bg-emerald-400 text-slate-950'
-                  : 'bg-rose-500 text-white'
-              }`}
-            >
-              {isBusParked || !isBusEngineOn
-                ? '🔑 Turn Bus ON & Move'
-                : '🛑 Stop & Park Bus'}
-            </button>
-
-            <button
-              type="button"
-              onClick={() => parkBusAtDepotRef.current?.()}
-              className="px-2 py-1.5 rounded-xl bg-amber-400 hover:bg-amber-300 text-slate-950 text-[11px] font-extrabold transition active:scale-95"
-            >
-              🅿️ Park at Depot Bay
-            </button>
-
-            <button
-              type="button"
-              onClick={() => triggerBusStopNowRef.current?.()}
-              className="px-2 py-1.5 rounded-xl bg-cyan-500/25 hover:bg-cyan-500/35 border border-cyan-400/40 text-cyan-200 text-[11px] font-bold transition active:scale-95"
-            >
-              🚏 Kneel &amp; Open Doors
-            </button>
-
-            <button
-              type="button"
-              onClick={() => boardAllFiveBusRef.current?.()}
-              className="px-2 py-1.5 rounded-xl bg-emerald-500/25 hover:bg-emerald-500/35 border border-emerald-400/40 text-emerald-200 text-[11px] font-bold transition active:scale-95"
-              title="Only NPCs within 6.8m of the bus can board!"
-            >
-              👥 Board Nearby (&lt;6.8m)
-            </button>
-
-            <button
-              type="button"
-              onClick={() => {
-                const nextMode = busDriveMode === 'manual' ? 'auto_route' : 'manual';
-                busDriveModeRef.current = nextMode;
+                const nextMode = busDriveMode === 'auto_route' ? 'manual' : 'auto_route';
                 setBusDriveMode(nextMode);
-                if (isBusParked || !isBusEngineOn) {
-                  startBusEngineRef.current?.();
-                }
+                busDriveModeRef.current = nextMode;
               }}
-              className={`col-span-2 px-2 py-1.5 rounded-xl text-[11px] font-bold border transition active:scale-95 ${
-                busDriveMode === 'manual'
-                  ? 'bg-cyan-400 text-slate-950 border-cyan-300'
-                  : 'bg-white/10 text-cyan-200 border-white/15'
-              }`}
+              className="h-11 px-3.5 rounded-full bg-slate-900/90 hover:bg-slate-800 text-white font-semibold text-xs backdrop-blur-md border border-white/20 shadow-xl flex items-center gap-1.5 active:scale-95 transition"
+              aria-label="Toggle Route or Manual Drive"
             >
-              {busDriveMode === 'manual'
-                ? '🕹️ Manual Bus Driving Active (Tap for Auto-Route)'
-                : '🔄 Auto-Route Loop Active (Tap to Drive Bus Manually)'}
+              <span>{busDriveMode === 'auto_route' ? '🧭 Auto Route' : '🕹️ Manual Drive'}</span>
             </button>
-          </div>
-
-          <div className="flex flex-wrap items-center gap-1 text-[11px] text-slate-300 pt-1 border-t border-white/10">
-            <span className="text-slate-400">Seated:</span>
-            {busUiStatus.passengerIds.map((pid, idx) => {
-              const pChar = characters.find((c) => c.id === pid);
-              return (
-                <span key={pid} className="text-amber-200 font-semibold">
-                  {idx > 0 ? ' · ' : ''}#{idx + 1} {pChar?.name || pid}
-                </span>
-              );
-            })}
-            {busUiStatus.passengerIds.length === 0 && (
-              <span className="italic text-slate-400">
-                Waiting for nearby NPCs (&lt;6.8m) to board
-              </span>
-            )}
+            <button
+              type="button"
+              onClick={() => exitBusActionRef.current?.()}
+              className="h-11 px-4 rounded-full bg-slate-900/90 hover:bg-slate-800 text-white font-semibold text-xs sm:text-sm backdrop-blur-md border border-white/20 shadow-xl flex items-center gap-1.5 active:scale-95 transition"
+              aria-label="Exit Bus"
+            >
+              <span>🚪 Exit Bus</span>
+            </button>
           </div>
         </div>
       )}
 
-      {/* Active 3D Bridge Hyper-Glide Fast Travel Progress Pill (Compact right-edge pill) */}
-      {fastTravelStatus && fastTravelStatus.active && (
-        <div className="fixed bottom-16 right-3 z-30 pointer-events-none px-3 py-2 rounded-2xl bg-slate-950/90 backdrop-blur-xl border border-cyan-400/60 shadow-2xl flex items-center gap-2.5 text-xs text-white">
-          <Zap className="w-4 h-4 text-amber-400 animate-pulse shrink-0" />
-          <div>
-            <div className="font-display font-bold text-cyan-300 text-[11px]">
-              ⚡ Hyper-Glide → {fastTravelStatus.destinationLabel}
-            </div>
-            <div className="w-36 h-1.5 bg-slate-800 rounded-full overflow-hidden mt-1">
-              <div
-                className="h-full bg-gradient-to-r from-amber-400 via-cyan-400 to-fuchsia-400 transition-all duration-75"
-                style={{ width: `${fastTravelStatus.progress}%` }}
-              />
-            </div>
-          </div>
-        </div>
-      )}
 
-      {/* Clickable Golden Horizon Bridge Interactive Hub & Resident AI Reflections Side Panel */}
-      {isBridgeHubOpen && !hideActionHud && (
-        <div className="fixed top-14 right-0 w-[88vw] max-w-[390px] max-h-[80dvh] z-30 rounded-l-2xl bg-slate-950/95 backdrop-blur-xl border border-r-0 border-orange-400/45 shadow-2xl text-slate-100 flex flex-col overflow-hidden pointer-events-auto">
-          {/* Header */}
-          <div className="px-4 py-3 border-b border-white/10 bg-gradient-to-r from-orange-500/20 via-slate-900 to-cyan-500/20 flex items-start justify-between gap-2">
-            <div>
-              <div className="flex items-center gap-1.5 text-[11px] font-semibold text-orange-300">
-                <span>🌉 Golden Horizon Suspension Bridge</span>
-                <span>·</span>
-                <span className="text-cyan-300">82m Ocean Span</span>
-              </div>
-              <h3 className="font-display text-sm font-bold text-white mt-0.5">
-                Fast Travel & Resident AI Reflections on Neo-Horizon
-              </h3>
-            </div>
-            <button
-              type="button"
-              onClick={() => setIsBridgeHubOpen(false)}
-              className="p-1.5 rounded-xl bg-white/10 hover:bg-white/20 text-slate-300 hover:text-white transition"
-              title="Close Bridge Interaction Hub"
-            >
-              <X className="w-4 h-4" />
-            </button>
-          </div>
-
-          {/* 1. Fast Travel Action Controls */}
-          <div className="p-3.5 border-b border-white/10 bg-slate-900/65 space-y-2">
-            <div className="text-[11px] text-slate-300 leading-snug">
-              Launch a high-speed <span className="text-amber-300 font-semibold">3D Jetpack Hyper-Glide</span> through the bridge’s 5 energy rings while residents reflect from Gemini City:
-            </div>
-            <div className="grid grid-cols-2 gap-2">
-              <button
-                type="button"
-                onClick={() => {
-                  triggerBridgeFastTravelRef.current?.('neo_horizon');
-                }}
-                className="py-2 px-3 rounded-xl bg-gradient-to-r from-cyan-400 to-fuchsia-400 hover:from-cyan-300 hover:to-fuchsia-300 text-slate-950 font-display font-bold text-xs shadow-md flex items-center justify-center gap-1.5 transition active:scale-95"
-              >
-                <Zap className="w-3.5 h-3.5 stroke-[2.5]" />
-                <span>Glide → 2nd City 🏙️</span>
-              </button>
-              <button
-                type="button"
-                onClick={() => {
-                  triggerBridgeFastTravelRef.current?.('gemini_city');
-                }}
-                className="py-2 px-3 rounded-xl bg-amber-400 hover:bg-amber-300 text-slate-950 font-display font-bold text-xs shadow-md flex items-center justify-center gap-1.5 transition active:scale-95"
-              >
-                <Zap className="w-3.5 h-3.5 stroke-[2.5]" />
-                <span>Glide → Gemini City 🏡</span>
-              </button>
-            </div>
-          </div>
-
-          {/* 2. Resident AI Dialogue Reflections Theme Selector */}
-          <div className="px-3.5 pt-2.5 pb-2 border-b border-white/10 flex items-center justify-between gap-1.5">
-            <div className="flex items-center gap-1 bg-slate-900 p-1 rounded-xl border border-white/10">
-              {(
-                [
-                  { id: 'architecture', label: '01. Skyline & Bridge' },
-                  { id: 'mystery', label: '02. Explorer-Only' },
-                  { id: 'envoy', label: '03. Envoy Wishes' },
-                ] as { id: BridgeReflectionTheme; label: string }[]
-              ).map((tab) => (
-                <button
-                  key={tab.id}
-                  type="button"
-                  onClick={() => {
-                    setBridgeReflectionTheme(tab.id);
-                    onTriggerBridgeReflections?.(
-                      tab.id,
-                      explorerZone === 'neo_horizon' ? 'to_gemini_city' : 'to_neo_horizon'
-                    );
-                  }}
-                  className={`px-2 py-1 rounded-lg text-[10px] font-semibold transition ${
-                    bridgeReflectionTheme === tab.id
-                      ? 'bg-orange-500 text-slate-950 font-bold shadow-xs'
-                      : 'text-slate-300 hover:text-white'
-                  }`}
-                >
-                  {tab.label}
-                </button>
-              ))}
-            </div>
-
-            <button
-              type="button"
-              onClick={() => {
-                onTriggerBridgeReflections?.(
-                  bridgeReflectionTheme,
-                  explorerZone === 'neo_horizon' ? 'to_gemini_city' : 'to_neo_horizon'
-                );
-              }}
-              className="px-2.5 py-1.5 rounded-xl bg-fuchsia-500/25 hover:bg-fuchsia-500/35 border border-fuchsia-400/40 text-fuchsia-200 text-[10px] font-bold flex items-center gap-1 shrink-0 transition active:scale-95"
-              title="Broadcast all residents' reflections as live 3D speech bubbles & memories"
-            >
-              <Sparkles className="w-3 h-3 text-fuchsia-300" />
-              <span>Speak in 3D</span>
-            </button>
-          </div>
-
-          {/* 3. Scrollable List of Resident AI Reflections about Neo-Horizon City */}
-          <div className="p-3.5 space-y-2.5 overflow-y-auto">
-            {characters.map((char) => {
-              const refData = getResidentBridgeReflection(
-                char,
-                explorerProfile.name || 'Johnny',
-                bridgeReflectionTheme
-              );
-              return (
-                <div
-                  key={char.id}
-                  className="p-3 rounded-xl bg-slate-900/90 border border-white/10 space-y-1.5"
-                >
-                  <div className="flex items-center justify-between gap-2">
-                    <div className="flex items-center gap-2 min-w-0">
-                      <span
-                        className="w-6 h-6 rounded-lg flex items-center justify-center text-white font-display font-bold text-xs shrink-0"
-                        style={{ backgroundColor: char.avatarColor }}
-                      >
-                        {char.name[0]}
-                      </span>
-                      <div className="min-w-0">
-                        <div className="text-xs font-bold text-white truncate">
-                          {char.name}{' '}
-                          <span className="font-normal text-[11px] text-slate-400">
-                            · {char.role.split('&')[0].trim()}
-                          </span>
-                        </div>
-                      </div>
-                    </div>
-                    <span className="text-[10px] text-cyan-300 font-medium shrink-0">
-                      {refData.badge}
-                    </span>
-                  </div>
-
-                  <p className="text-xs text-slate-100 leading-relaxed">
-                    “{refData.quote}”
-                  </p>
-
-                  <div className="flex items-center justify-between gap-2 pt-1">
-                    <span className="text-[10px] text-slate-400 italic truncate">
-                      Thought: {refData.thought}
-                    </span>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setIsBridgeHubOpen(false);
-                        onSelectCharacter(char.id);
-                      }}
-                      className="px-2.5 py-1 rounded-lg bg-white/10 hover:bg-white/20 text-[10px] font-semibold text-amber-300 shrink-0 transition"
-                    >
-                      Chat with {char.name} →
-                    </button>
-                  </div>
-                </div>
-              );
-            })}
-          </div>
-        </div>
-      )}
-
-      {/* Semantic Projected 3D Overlay Layer (Clean & Unobtrusive: Only Compact Names & Speech Bubbles on Heads) */}
-      <div className="absolute inset-0 pointer-events-none overflow-hidden z-10">
-        {/* Projected 3D Clickable Golden Horizon Bridge Interaction Tag */}
-        <div
-          ref={bridgeLabelRef}
-          style={{ opacity: 0 }}
-          className="absolute top-0 left-0 pointer-events-none flex flex-col items-center"
-        >
-          <div className="pointer-events-auto flex items-center gap-1 p-1 rounded-xl bg-slate-950/85 backdrop-blur-md border border-orange-400/50 shadow-xl">
-            <button
-              type="button"
-              onClick={(e) => {
-                e.stopPropagation();
-                triggerBridgeFastTravelRef.current?.();
-              }}
-              className="px-2 py-0.5 rounded-lg bg-gradient-to-r from-orange-500 to-amber-400 hover:from-orange-400 hover:to-amber-300 text-slate-950 text-[10px] font-bold flex items-center gap-1 transition active:scale-95 whitespace-nowrap"
-              title="Launch 3D Hyper-Glide Fast Travel across the Golden Horizon Bridge"
-            >
-              <Zap className="w-3 h-3 stroke-[2.5]" />
-              <span>🌉 Fast Travel</span>
-            </button>
-            <button
-              type="button"
-              onClick={(e) => {
-                e.stopPropagation();
-                setIsBridgeHubOpen((prev) => !prev);
-                onTriggerBridgeReflections?.(
-                  bridgeReflectionTheme,
-                  explorerZone === 'neo_horizon' ? 'to_gemini_city' : 'to_neo_horizon'
-                );
-              }}
-              className="px-2 py-0.5 rounded-lg bg-cyan-500/20 hover:bg-cyan-500/35 text-cyan-200 text-[10px] font-semibold flex items-center gap-1 transition active:scale-95 whitespace-nowrap"
-              title="Open Resident AI Dialogue Reflections about Neo-Horizon City"
-            >
-              <MessageSquare className="w-2.5 h-2.5 text-cyan-300" />
-              <span>AI Reflections</span>
-            </button>
-          </div>
-        </div>
-
-        {/* Projected 3D Two-Place Bench & Lounge Chairs Interactive Badges (2 in Gemini City + 2 in Second City) */}
-        {Object.values(TWO_PLACE_SPOTS).map((spot) => (
-          <div
-            key={spot.id}
-            ref={(el) => {
-              twoPlaceLabelRefs.current[spot.id] = el;
-            }}
-            style={{ opacity: 0 }}
-            className="absolute top-0 left-0 pointer-events-none flex flex-col items-center"
-          >
-            <div className="pointer-events-auto flex items-center gap-1 p-1 rounded-xl bg-slate-950/85 backdrop-blur-md border border-rose-400/45 shadow-lg">
-              <button
-                type="button"
-                onClick={(e) => {
-                  e.stopPropagation();
-                  onSelectTwoPlaceSpot?.(spot.id, 'bench');
-                  travelToSpotRef.current?.(spot.seatB.x, spot.seatB.z, true);
-                }}
-                className="px-2 py-0.5 rounded-lg bg-gradient-to-r from-rose-500 to-amber-400 hover:from-rose-400 hover:to-amber-300 text-slate-950 text-[10px] font-bold flex items-center gap-1 transition active:scale-95 whitespace-nowrap"
-                title={`Walk to ${spot.name} and sit on the Two-Place Bench with your loved one or best friend`}
-              >
-                <span>🪑 Two-Place Bench ❤️</span>
-              </button>
-              <button
-                type="button"
-                onClick={(e) => {
-                  e.stopPropagation();
-                  onSelectTwoPlaceSpot?.(spot.id, 'chairs');
-                  travelToSpotRef.current?.(spot.chairB.x, spot.chairB.z, true);
-                }}
-                className="px-2 py-0.5 rounded-lg bg-white/10 hover:bg-white/20 text-rose-200 text-[10px] font-semibold flex items-center gap-1 transition active:scale-95 whitespace-nowrap"
-                title={`Sit on the Two Companion Lounge Chairs at ${spot.name}`}
-              >
-                <span>☕ 2 Chairs</span>
-              </button>
-            </div>
-          </div>
-        ))}
-
-        {/* Projected 3D Cyber City Audio Station Interactive Prompt (Visible ONLY within 5.5m) */}
-        <div
-          ref={cyberStationLabelRef}
-          style={{ opacity: 0 }}
-          className="absolute top-0 left-0 pointer-events-none flex flex-col items-center"
-        >
-          <div className="pointer-events-auto flex flex-col items-center gap-1.5 p-2 rounded-2xl bg-slate-950/95 backdrop-blur-md border border-cyan-400/60 shadow-xl shadow-cyan-500/20">
-            <div className="text-[10px] font-display font-extrabold text-cyan-300 flex items-center gap-1 uppercase tracking-wider">
-              <span>🎵 MUSIC STATION</span>
-            </div>
-            <div className="flex items-center gap-1.5">
-              <button
-                type="button"
-                onClick={(e) => {
-                  e.stopPropagation();
-                  AudioManager.openStationModal('cyber_city_station');
-                }}
-                className="px-3 py-1 rounded-xl bg-gradient-to-r from-cyan-400 to-sky-400 hover:from-cyan-300 hover:to-sky-300 text-slate-950 text-xs font-display font-extrabold shadow-md flex items-center gap-1 transition active:scale-95 whitespace-nowrap"
-                title="Open Cyber City Audio Station [E]"
-              >
-                <span>Interact [E]</span>
-              </button>
-              <button
-                type="button"
-                onClick={(e) => {
-                  e.stopPropagation();
-                  travelToSpotRef.current?.(196.8, 10.2, true);
-                }}
-                className="px-2.5 py-1 rounded-xl bg-white/10 hover:bg-white/20 text-cyan-200 text-[10px] font-semibold flex items-center gap-1 transition active:scale-95 whitespace-nowrap"
-                title="Sit in Cyber Lounge Chair"
-              >
-                <span>🪑 Sit & Listen</span>
-              </button>
-            </div>
-          </div>
-        </div>
-
-        {/* Projected 3D Jamaica City Audio Station Interactive Prompt (Visible ONLY within 5.5m) */}
-        <div
-          ref={jamaicaStationLabelRef}
-          style={{ opacity: 0 }}
-          className="absolute top-0 left-0 pointer-events-none flex flex-col items-center"
-        >
-          <div className="pointer-events-auto flex flex-col items-center gap-1.5 p-2 rounded-2xl bg-slate-950/95 backdrop-blur-md border border-amber-400/60 shadow-xl shadow-amber-500/20">
-            <div className="text-[10px] font-display font-extrabold text-amber-300 flex items-center gap-1 uppercase tracking-wider">
-              <span>🎵 MUSIC STATION</span>
-            </div>
-            <div className="flex items-center gap-1.5">
-              <button
-                type="button"
-                onClick={(e) => {
-                  e.stopPropagation();
-                  AudioManager.openStationModal('jamaica_city_station');
-                }}
-                className="px-3 py-1 rounded-xl bg-gradient-to-r from-amber-400 to-emerald-400 hover:from-amber-300 hover:to-emerald-300 text-slate-950 text-xs font-display font-extrabold shadow-md flex items-center gap-1 transition active:scale-95 whitespace-nowrap"
-                title="Open Jamaica City Audio Station [E]"
-              >
-                <span>Interact [E]</span>
-              </button>
-              <button
-                type="button"
-                onClick={(e) => {
-                  e.stopPropagation();
-                  travelToSpotRef.current?.(-9.2, 8.2, true);
-                }}
-                className="px-2.5 py-1 rounded-xl bg-white/10 hover:bg-white/20 text-amber-200 text-[10px] font-semibold flex items-center gap-1 transition active:scale-95 whitespace-nowrap"
-                title="Sit in Teak Lounge Chair"
-              >
-                <span>🪑 Sit & Listen</span>
-              </button>
-            </div>
-          </div>
-        </div>
-
-        {/* Projected 3D Cyberpunk Supercar Interactive Tag */}
-        <div
-          ref={cyberCarLabelRef}
-          style={{ opacity: 0 }}
-          className="absolute top-0 left-0 pointer-events-none flex flex-col items-center"
-        >
-          <div className="pointer-events-auto flex items-center gap-1 p-1 rounded-xl bg-slate-950/90 backdrop-blur-md border border-cyan-400/60 shadow-xl">
-            <button
-              type="button"
-              onClick={(e) => {
-                e.stopPropagation();
-                if (isRidingCyberCar) {
-                  exitCyberCarActionRef.current?.();
-                } else {
-                  boardCyberCarActionRef.current?.(cyberCarCompanionId || 'hawa');
-                }
-              }}
-              className="px-2.5 py-0.5 rounded-lg bg-gradient-to-r from-cyan-400 to-fuchsia-400 hover:from-cyan-300 hover:to-fuchsia-300 text-slate-950 text-[10px] font-extrabold flex items-center gap-1 transition active:scale-95 whitespace-nowrap"
-            >
-              <span>
-                {isRidingCyberCar
-                  ? '🏎️ Seated Inside · Exit 🚪'
-                  : '🏎️ Sit in Cyber Car (with Hawa ❤️)'}
-              </span>
-            </button>
-            {isRidingCyberCar && (
-              <button
-                type="button"
-                onClick={(e) => {
-                  e.stopPropagation();
-                  toggleCyberCarMoveRef.current?.();
-                }}
-                className={`px-2 py-0.5 rounded-lg text-[10px] font-extrabold transition active:scale-95 whitespace-nowrap ${
-                  isCyberCarMoving
-                    ? 'bg-rose-500 hover:bg-rose-400 text-white'
-                    : 'bg-emerald-400 hover:bg-emerald-300 text-slate-950 animate-pulse'
-                }`}
-                title="Car only moves when you sit inside and press this button or WASD!"
-              >
-                <span>
-                  {isCyberCarMoving ? '🛑 Stop Car' : '⚡ Press to Move'}
-                </span>
-              </button>
-            )}
-          </div>
-        </div>
-
-        {/* Projected 3D 5-Passenger Autonomous Bus Interactive Tag */}
-        <div
-          ref={busLabelRef}
-          style={{ opacity: 0 }}
-          className="absolute top-0 left-0 pointer-events-none flex flex-col items-center"
-        >
-          <div className="pointer-events-auto flex items-center gap-1 p-1 rounded-xl bg-slate-950/90 backdrop-blur-md border border-amber-400/60 shadow-xl">
-            <button
-              type="button"
-              onClick={(e) => {
-                e.stopPropagation();
-                if (isRidingBus) {
-                  setIsRidingBus(false);
-                  isRidingBusRef.current = false;
-                } else {
-                  setIsRidingCyberCar(false);
-                  isRidingCyberCarRef.current = false;
-                  setIsRidingBus(true);
-                  isRidingBusRef.current = true;
-                  setIsVehiclePanelCollapsed(false);
-                }
-              }}
-              className="px-2 py-0.5 rounded-lg bg-amber-400 hover:bg-amber-300 text-slate-950 text-[10px] font-extrabold flex items-center gap-1 transition active:scale-95 whitespace-nowrap"
-            >
-              <span>
-                🚌 Bus ({busUiStatus.passengerIds.length}/5) ·{' '}
-                {isRidingBus ? 'Exit' : 'Sit Inside'}
-              </span>
-            </button>
-            <button
-              type="button"
-              onClick={(e) => {
-                e.stopPropagation();
-                if (isBusParked || !isBusEngineOn) {
-                  startBusEngineRef.current?.();
-                } else {
-                  stopAndParkBusRef.current?.();
-                }
-              }}
-              className={`px-2 py-0.5 rounded-lg text-[10px] font-extrabold transition active:scale-95 whitespace-nowrap ${
-                isBusParked || !isBusEngineOn
-                  ? 'bg-emerald-400 hover:bg-emerald-300 text-slate-950'
-                  : 'bg-rose-500/90 hover:bg-rose-400 text-white'
-              }`}
-              title="Stop & Park the bus until you turn it ON, or start the engine to move!"
-            >
-              <span>
-                {isBusParked || !isBusEngineOn ? '🔑 Turn ON' : '🛑 Stop & Park'}
-              </span>
-            </button>
-            <button
-              type="button"
-              onClick={(e) => {
-                e.stopPropagation();
-                parkBusAtDepotRef.current?.();
-              }}
-              className="px-2 py-0.5 rounded-lg bg-cyan-500/25 hover:bg-cyan-500/40 text-cyan-200 text-[10px] font-semibold transition active:scale-95 whitespace-nowrap"
-              title="Park the bus at the 3D Bus Parking Depot Bay until you turn it on!"
-            >
-              <span>🅿️ Depot</span>
-            </button>
-          </div>
-        </div>
-
-        {/* Projected 3D Toggleable Bus Stop Station Markers across the 3D Map */}
-        {BUS_STOP_STATIONS.map((stop) => {
-          const isBusHere = busUiStatus.activeStopId === stop.id;
-          const isNext = !isBusHere && busUiStatus.nextStopId === stop.id;
-          return (
-            <div
-              key={stop.id}
-              ref={(el) => {
-                busStopLabelRefs.current[stop.id] = el;
-              }}
-              style={{ opacity: 0 }}
-              className="absolute top-0 left-0 pointer-events-none flex flex-col items-center"
-            >
-              <div
-                className={`pointer-events-auto flex items-center gap-1 p-1 rounded-xl backdrop-blur-md border shadow-xl transition ${
-                  isBusHere
-                    ? 'bg-emerald-950/92 border-emerald-400 shadow-emerald-500/25 scale-105'
-                    : isNext
-                    ? 'bg-slate-950/90 border-amber-400/75'
-                    : 'bg-slate-950/85 border-white/25'
-                }`}
-              >
-                <button
-                  type="button"
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    travelToSpotRef.current?.(stop.shelterX, stop.shelterZ, true);
-                  }}
-                  className="px-2 py-0.5 rounded-lg text-slate-950 text-[10px] font-extrabold flex items-center gap-1 transition active:scale-95 whitespace-nowrap"
-                  style={{ backgroundColor: stop.accentColor }}
-                  title={`Walk to ${stop.name} (${stop.zone})`}
-                >
-                  <span>
-                    🚏 STOP {stop.code} · {stop.shortName}
-                  </span>
-                  {isBusHere && <span>· 🚌 DOORS OPEN</span>}
-                  {isNext && <span>· 🔜 NEXT</span>}
-                </button>
-                <button
-                  type="button"
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    dispatchBusToStopRef.current?.(stop.id, true);
-                  }}
-                  className="px-1.5 py-0.5 rounded-lg bg-white/15 hover:bg-white/25 text-emerald-200 text-[10px] font-bold transition active:scale-95 whitespace-nowrap"
-                  title="Pause the 5-Passenger Bus at this stop for resident pickup & drop-off"
-                >
-                  <span>🚌 Pause Here</span>
-                </button>
-              </div>
-            </div>
-          );
-        })}
-
-        {/* Player Tag */}
-        <div
-          ref={playerLabelRef}
-          style={{ opacity: 0 }}
-          className="absolute top-0 left-0 pointer-events-none flex flex-col items-center"
-        >
-          {playerEmote && playerEmote !== 'none' && (
-            <div className="mb-0.5 px-2 py-0.5 rounded-full bg-fuchsia-500/90 text-white text-[10px] font-bold shadow-sm">
-              {playerEmote === 'dance'
-                ? '💃'
-                : playerEmote === 'laugh'
-                ? '😂'
-                : playerEmote === 'wave'
-                ? '👋'
-                : playerEmote === 'cheer'
-                ? '🎉'
-                : playerEmote === 'think'
-                ? '🤔'
-                : '👏'}
-            </div>
-          )}
-          <button
-            type="button"
-            onClick={(e) => {
-              e.stopPropagation();
-              onSelectExplorer?.();
-            }}
-            className="pointer-events-auto px-2 py-0.5 rounded-md bg-amber-400/95 hover:bg-amber-300 text-slate-950 text-[10px] font-bold tracking-tight shadow-sm whitespace-nowrap transition active:scale-95"
-          >
-            ★ {explorerProfile.name}
-          </button>
-        </div>
-
-        {/* AI Residents — Clean & Cinematic: Visual animations only, NO floating conversation text or speech bubbles */}
-        {characters.map((char) => {
-          const isSelected = selectedCharacterId === char.id;
-          // When walking through the city: NO floating dialogue, NO speech bubbles, NO NPC names floating above heads unless explicitly selected
-          if (!isSelected) {
-            return null;
-          }
-
-          const wardrobe = getResidentWeatherWardrobe(char, weather);
-
-          return (
-            <div
-              key={char.id}
-              ref={(el) => {
-                charLabelRefs.current[char.id] = el;
-              }}
-              style={{ opacity: 0 }}
-              className="absolute top-0 left-0 flex flex-col items-center pointer-events-none"
-            >
-              {/* Selected Resident Name Tag (Essential gameplay inspection only) */}
-              <div className="flex items-center gap-1">
-                <div className="flex items-center gap-1 px-2.5 py-1 rounded-md backdrop-blur-md border bg-slate-950/85 text-white border-amber-400/40 font-semibold select-none shadow-lg">
-                  <span
-                    className="w-2 h-2 rounded-full shrink-0 border border-white/40"
-                    style={{ backgroundColor: wardrobe.outfitColor }}
-                  />
-                  <span className="text-[11px] tracking-tight whitespace-nowrap font-bold">{char.name}</span>
-                </div>
-              </div>
-            </div>
-          );
-        })}
-      </div>
-
-      {/* Full Gameplay View — 4-Finger Claw Landscape Gamepad HUD (Active ONLY when turned on from Settings!) */}
-      {isGamepadMode && !hideActionHud && (
-        <div className="absolute inset-0 z-25 pointer-events-none select-none">
-          {/* 1. TOP-LEFT CLAW ZONE (Left Index Finger: L1 Slide/Dash Trigger + Screen View Preset Bar) */}
-          <div className="absolute top-3 left-3 flex flex-col items-start gap-2 pointer-events-auto">
-            <div className="flex items-center gap-2">
-              {/* L1 Index Finger Claw Trigger: SLIDE / DASH */}
-              <button
-                type="button"
-                onPointerDown={(e) => {
-                  e.stopPropagation();
-                  triggerSlideRef.current?.();
-                }}
-                className="h-14 px-5 rounded-2xl bg-gradient-to-br from-amber-400 to-orange-500 hover:from-amber-300 hover:to-orange-400 text-slate-950 font-display font-extrabold shadow-xl shadow-amber-500/30 border-2 border-amber-200/85 flex items-center gap-2 active:scale-90 transition"
-                title="Left Index Claw Trigger: High-Speed Slide & Dash"
-              >
-                <Zap className="w-5 h-5 stroke-[2.8]" />
-                <div className="text-left leading-none">
-                  <div className="text-xs tracking-tight">L1 · SLIDE</div>
-                  <div className="text-[9px] font-sans font-bold text-slate-900/80 mt-0.5">
-                    INDEX CLAW
-                  </div>
-                </div>
-              </button>
-
-              {/* Camera View Mode Selector */}
-              <div className="flex items-center gap-1 bg-slate-950/80 backdrop-blur-md border border-white/20 rounded-2xl p-1.5 shadow-lg">
-                {(
-                  [
-                    { id: 'chase', label: 'Chase' },
-                    { id: 'action', label: 'Close 3D' },
-                    { id: 'panoramic', label: 'Vista' },
-                    { id: 'sky', label: 'Sky' },
-                  ] as { id: CameraViewMode; label: string }[]
-                ).map((v) => (
-                  <button
-                    key={v.id}
-                    type="button"
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      setCameraViewMode(v.id);
-                      applyCameraViewPresetRef.current?.(v.id);
-                    }}
-                    className={`px-2.5 py-1.5 rounded-xl text-[10px] font-bold tracking-tight transition active:scale-95 ${
-                      cameraViewMode === v.id
-                        ? 'bg-amber-400 text-slate-950 shadow-xs'
-                        : 'text-slate-200 hover:bg-white/10'
-                    }`}
-                  >
-                    {v.label}
-                  </button>
-                ))}
-              </div>
-            </div>
-          </div>
-
-          {/* 2. TOP-CENTER GAMEPAD CONTROL PILL (Turn Screen 90° Orientation + Exit to Normal Control) */}
-          <div className="absolute top-3 left-1/2 -translate-x-1/2 flex items-center gap-1.5 bg-slate-950/85 backdrop-blur-xl border border-sky-400/40 rounded-2xl px-3 py-1.5 shadow-2xl pointer-events-auto">
-            <div className="hidden sm:flex items-center gap-1.5 pr-1.5 border-r border-white/15 text-sky-300 text-[11px] font-bold">
-              <Gamepad2 className="w-4 h-4" />
-              <span>4-Finger Claw</span>
-            </div>
-
-            {onCycleScreenRotation && (
-              <button
-                type="button"
-                onClick={(e) => {
-                  e.stopPropagation();
-                  onCycleScreenRotation();
-                }}
-                className="px-2.5 py-1 rounded-xl bg-sky-500/20 hover:bg-sky-500/30 border border-sky-400/40 text-sky-200 text-[11px] font-bold flex items-center gap-1 transition active:scale-95"
-                title="Rotate Screen Orientation (90° Sideways Gamepad vs Straight)"
-              >
-                <Smartphone className="w-3.5 h-3.5 text-sky-300" />
-                <span>
-                  {screenRotation === 90
-                    ? 'Rotated 90° ↻'
-                    : screenRotation === -90
-                    ? 'Rotated 90° ↺'
-                    : 'Rotate 90° 📱'}
-                </span>
-              </button>
-            )}
-
-            <button
-              type="button"
-              onClick={(e) => {
-                e.stopPropagation();
-                snapBehindPlayerRef.current?.();
-              }}
-              className="px-2 py-1 rounded-xl bg-white/10 hover:bg-white/20 text-white text-[11px] font-bold flex items-center gap-1 transition active:scale-95"
-              title="Snap Screen Behind Character"
-            >
-              <Camera className="w-3 h-3 text-amber-300" />
-              <span>Behind</span>
-            </button>
-
-            {onExitGamepadMode && (
-              <button
-                type="button"
-                onClick={(e) => {
-                  e.stopPropagation();
-                  onExitGamepadMode();
-                }}
-                className="px-2.5 py-1 rounded-xl bg-rose-500 hover:bg-rose-400 text-white text-[11px] font-bold flex items-center gap-1 shadow-md transition active:scale-95"
-                title="Exit Full Gameplay View and return to Normal Phone Control"
-              >
-                <X className="w-3.5 h-3.5" />
-                <span>Exit Gamepad</span>
-              </button>
-            )}
-          </div>
-
-          {/* 3. TOP-RIGHT CLAW ZONE (Right Index Finger: R1 Jump / Double Jump Trigger + Quick Camera Rotate) */}
-          <div className="absolute top-3 right-3 flex items-center gap-2 pointer-events-auto">
-            <div className="flex items-center gap-1 bg-slate-950/80 backdrop-blur-md border border-white/20 rounded-2xl p-1.5 shadow-lg">
-              <button
-                type="button"
-                onPointerDown={(e) => {
-                  e.stopPropagation();
-                  continuousRotateDirRef.current = 1;
-                }}
-                onPointerUp={(e) => {
-                  e.stopPropagation();
-                  continuousRotateDirRef.current = 0;
-                }}
-                onPointerLeave={() => {
-                  continuousRotateDirRef.current = 0;
-                }}
-                onClick={(e) => {
-                  e.stopPropagation();
-                  rotateDeltaRef.current.dAzimuth += 0.38;
-                }}
-                className="px-2.5 py-1.5 rounded-xl bg-white/10 hover:bg-white/20 text-white text-[11px] font-bold flex items-center gap-1 active:scale-95 transition"
-              >
-                <RotateCcw className="w-3.5 h-3.5 text-sky-300" />
-                <span>Left</span>
-              </button>
-
-              <button
-                type="button"
-                onClick={(e) => {
-                  e.stopPropagation();
-                  setAutoFollowCamera((prev) => !prev);
-                }}
-                className={`px-2 py-1.5 rounded-xl text-[10px] font-bold flex items-center gap-1 active:scale-95 transition border ${
-                  autoFollowCamera
-                    ? 'bg-emerald-400/20 border-emerald-400/45 text-emerald-200'
-                    : 'bg-white/5 border-white/15 text-slate-400'
-                }`}
-              >
-                <Compass className="w-3 h-3" />
-                <span>Auto</span>
-              </button>
-
-              <button
-                type="button"
-                onPointerDown={(e) => {
-                  e.stopPropagation();
-                  continuousRotateDirRef.current = -1;
-                }}
-                onPointerUp={(e) => {
-                  e.stopPropagation();
-                  continuousRotateDirRef.current = 0;
-                }}
-                onPointerLeave={() => {
-                  continuousRotateDirRef.current = 0;
-                }}
-                onClick={(e) => {
-                  e.stopPropagation();
-                  rotateDeltaRef.current.dAzimuth -= 0.38;
-                }}
-                className="px-2.5 py-1.5 rounded-xl bg-white/10 hover:bg-white/20 text-white text-[11px] font-bold flex items-center gap-1 active:scale-95 transition"
-              >
-                <span>Right</span>
-                <RotateCw className="w-3.5 h-3.5 text-sky-300" />
-              </button>
-            </div>
-
-            {/* R1 Index Finger Claw Trigger: JUMP / DOUBLE JUMP */}
-            <button
-              type="button"
-              onPointerDown={(e) => {
-                e.stopPropagation();
-                triggerJumpRef.current?.();
-              }}
-              className="h-14 px-5 rounded-2xl bg-gradient-to-br from-sky-400 to-blue-600 hover:from-sky-300 hover:to-blue-500 text-white font-display font-extrabold shadow-xl shadow-sky-500/30 border-2 border-sky-200/80 flex items-center gap-2 active:scale-90 transition"
-              title="Right Index Claw Trigger: Jump & Double Jump"
-            >
-              <ArrowUp className="w-5 h-5 stroke-[2.8]" />
-              <div className="text-left leading-none">
-                <div className="text-xs tracking-tight">R1 · JUMP</div>
-                <div className="text-[9px] font-sans font-semibold text-sky-100/90 mt-0.5">
-                  INDEX CLAW
-                </div>
-              </div>
-            </button>
-          </div>
-
-          {/* 4. BOTTOM-LEFT THUMB ZONE (Left Thumb Analog Joystick with Sprint Ring) */}
-          <div className="absolute bottom-3 left-4 pointer-events-auto">
-            <VirtualJoystick
-              variant="gamepad"
-              screenRotation={screenRotation}
-              onMove={(vec) => {
-                joystickRef.current = vec;
-                onJoystickMove?.(vec);
-              }}
-            />
-          </div>
-
-          {/* 5. BOTTOM-RIGHT THUMB ZONE (Right Thumb 360° Screen Rotation Pad + Thumb Jump & Slide Buttons) */}
-          <div className="absolute bottom-3 right-4 flex items-end gap-3 pointer-events-auto">
-            {/* Right-Thumb 360° Free-Look & Screen Rotation Pad */}
-            <div className="flex flex-col items-center gap-1.5">
-              <div
-                ref={lookPadContainerRef}
-                onPointerDown={(e) => {
-                  e.stopPropagation();
-                  lookPadPointerId.current = e.pointerId;
-                  e.currentTarget.setPointerCapture(e.pointerId);
-                  lookPadCachedRectRef.current = e.currentTarget.getBoundingClientRect();
-                  lookPadPrevPos.current = { x: e.clientX, y: e.clientY };
-                  setIsLookPadActive(true);
-                }}
-                onPointerMove={(e) => {
-                  if (lookPadPointerId.current !== e.pointerId) return;
-                  e.stopPropagation();
-                  const rawDx = e.clientX - lookPadPrevPos.current.x;
-                  const rawDy = e.clientY - lookPadPrevPos.current.y;
-                  lookPadPrevPos.current = { x: e.clientX, y: e.clientY };
-
-                  const rot = screenRotationRef.current;
-                  const dx = rot === 90 ? rawDy : rot === -90 ? -rawDy : rawDx;
-                  const dy = rot === 90 ? -rawDx : rot === -90 ? rawDx : rawDy;
-
-                  rotateDeltaRef.current.dAzimuth -= dx * 0.014;
-                  rotateDeltaRef.current.dPolar += dy * 0.01;
-
-                  const rect =
-                    lookPadCachedRectRef.current || e.currentTarget.getBoundingClientRect();
-                  const cx = rect.left + rect.width / 2;
-                  const cy = rect.top + rect.height / 2;
-                  const offX = e.clientX - cx;
-                  const offY = e.clientY - cy;
-                  const localX = rot === 90 ? offY : rot === -90 ? -offY : offX;
-                  const localY = rot === 90 ? -offX : rot === -90 ? offX : offY;
-
-                  const kx = Math.max(-24, Math.min(24, localX));
-                  const ky = Math.max(-24, Math.min(24, localY));
-                  if (lookPadKnobRef.current) {
-                    lookPadKnobRef.current.style.transform = `translate3d(${kx.toFixed(1)}px, ${ky.toFixed(1)}px, 0)`;
-                  }
-                }}
-                onPointerUp={(e) => {
-                  if (lookPadPointerId.current !== e.pointerId) return;
-                  e.stopPropagation();
-                  lookPadPointerId.current = null;
-                  lookPadCachedRectRef.current = null;
-                  setIsLookPadActive(false);
-                  if (lookPadKnobRef.current) {
-                    lookPadKnobRef.current.style.transform = 'translate3d(0px, 0px, 0)';
-                  }
-                }}
-                onPointerCancel={(e) => {
-                  if (lookPadPointerId.current !== e.pointerId) return;
-                  lookPadPointerId.current = null;
-                  lookPadCachedRectRef.current = null;
-                  setIsLookPadActive(false);
-                  if (lookPadKnobRef.current) {
-                    lookPadKnobRef.current.style.transform = 'translate3d(0px, 0px, 0)';
-                  }
-                }}
-                className={`relative w-24 h-24 rounded-full flex items-center justify-center touch-none cursor-grab active:cursor-grabbing backdrop-blur-md transition-colors ${
-                  isLookPadActive
-                    ? 'bg-slate-900/85 border-2 border-sky-400 shadow-xl shadow-sky-400/30'
-                    : 'bg-slate-950/70 border-2 border-white/25 hover:border-sky-300/60'
-                }`}
-                title="Right Thumb: Drag to Rotate Screen 360° & Tilt View"
-              >
-                <div className="w-12 h-12 rounded-full border border-white/15 pointer-events-none" />
-                <div
-                  ref={lookPadKnobRef}
-                  style={{
-                    transform: 'translate3d(0px, 0px, 0)',
-                    willChange: 'transform',
-                  }}
-                  className={`w-10 h-10 rounded-full flex items-center justify-center pointer-events-none ${
-                    isLookPadActive
-                      ? 'bg-sky-400 text-slate-950 shadow-md'
-                      : 'bg-white/90 text-slate-900'
-                  }`}
-                >
-                  <Move className="w-4 h-4" />
-                </div>
-              </div>
-              <span className="text-[10px] font-bold uppercase tracking-wider text-sky-200/90 drop-shadow">
-                Right Thumb · Rotate View
-              </span>
-            </div>
-
-            {/* Right-Thumb Quick Action Buttons (Jump & Slide) */}
-            <div className="flex flex-col gap-2 pb-4">
-              <button
-                type="button"
-                onPointerDown={(e) => {
-                  e.stopPropagation();
-                  triggerJumpRef.current?.();
-                }}
-                className="w-16 h-16 rounded-full bg-gradient-to-br from-sky-400 to-blue-600 hover:from-sky-300 hover:to-blue-500 text-white font-display font-bold shadow-xl shadow-sky-500/30 border-2 border-sky-200/80 flex flex-col items-center justify-center gap-0.5 active:scale-90 transition"
-                title="Jump / Double Jump"
-              >
-                <ArrowUp className="w-5 h-5 stroke-[2.8]" />
-                <span className="text-[11px] tracking-tight leading-none">JUMP</span>
-              </button>
-
-              <button
-                type="button"
-                onPointerDown={(e) => {
-                  e.stopPropagation();
-                  triggerSlideRef.current?.();
-                }}
-                className="w-16 h-16 rounded-full bg-gradient-to-br from-amber-400 to-orange-500 hover:from-amber-300 hover:to-orange-400 text-slate-950 font-display font-bold shadow-xl shadow-amber-500/30 border-2 border-amber-200/85 flex flex-col items-center justify-center gap-0.5 active:scale-90 transition"
-                title="Ground Slide & Dash"
-              >
-                <Zap className="w-4.5 h-4.5 stroke-[2.6]" />
-                <span className="text-[11px] tracking-tight leading-none">SLIDE</span>
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
 
       {/* WebGL Context Lost Safety Fallback */}
       {webglLost && (

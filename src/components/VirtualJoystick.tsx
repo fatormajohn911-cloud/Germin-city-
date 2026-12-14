@@ -150,9 +150,6 @@ export const VirtualJoystick: React.FC<VirtualJoystickProps> = ({
             <Navigation className="w-4 h-4 -rotate-45" />
           </div>
         </div>
-        <span className="text-[11px] font-medium text-white/75 tracking-tight drop-shadow">
-          Walk · Tap Ground
-        </span>
       </div>
     );
   }

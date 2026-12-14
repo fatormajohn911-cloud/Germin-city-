@@ -51,6 +51,24 @@ export function registerServiceWorker(): void {
     return;
   }
 
+  // Skip and unregister service worker inside AI Studio or embedded iframes to prevent auth proxy & preview breakage
+  const isInIframe = (() => {
+    try {
+      return window.self !== window.top;
+    } catch {
+      return true;
+    }
+  })();
+
+  if (isInIframe) {
+    navigator.serviceWorker.getRegistrations().then((registrations) => {
+      for (const reg of registrations) {
+        reg.unregister();
+      }
+    });
+    return;
+  }
+
   // Capture beforeinstallprompt for install capability
   window.addEventListener('beforeinstallprompt', (e: Event) => {
     e.preventDefault();

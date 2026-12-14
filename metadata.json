@@ -1,6 +1,6 @@
 {
-  "name": "Gemini City — AI Living World",
-  "description": "A mobile-first 3D miniature living city where five AI residents with distinct Gemini model identities, family bonds, memories, and daily routines live, socialize, and converse with you.",
+  "name": "Visions City, J-Tech City & Konoha — AI Living World",
+  "description": "A 3D living world featuring Visions City, J-Tech City, and Konoha where anonymous NPCs move, drive, ride transit, and explore across bridges and highways.",
   "requestFramePermissions": [],
-  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+  "majorCapabilities": []
 }

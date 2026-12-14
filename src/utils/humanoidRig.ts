@@ -74,6 +74,7 @@ export interface HumanoidRig {
 
 export interface HumanoidBuildOptions {
   id: string;
+  visualPreset?: string;
   isPlayer: boolean;
   outfitColor: string;
   accentColor: string;
@@ -302,7 +303,8 @@ export function createHumanoidRig(options: HumanoidBuildOptions): HumanoidRig {
     emissive: subsurfaceTint,
     emissiveIntensity: 0.045,
   });
-  const isFemaleChar = ['elena', 'maya', 'iysha', 'amie', 'hawa', 'sakura'].includes(options.id);
+  const styleKey = options.visualPreset || options.id;
+  const isFemaleChar = ['preset_04', 'preset_05', 'preset_08', 'preset_09', 'preset_10', 'preset_13'].includes(styleKey);
   const lipMat = new THREE.MeshStandardMaterial({
     color: skinColorObj
       .clone()
@@ -329,17 +331,17 @@ export function createHumanoidRig(options: HumanoidBuildOptions): HumanoidRig {
   });
   const trousersMat = new THREE.MeshStandardMaterial({
     color:
-      options.id === 'aria'
+      styleKey === 'preset_01'
         ? '#1e293b'
-        : options.id === 'elena'
+        : styleKey === 'preset_04'
         ? '#312e81'
-        : options.id === 'leo'
+        : styleKey === 'preset_03'
         ? '#334155'
-        : options.id === 'naruto'
+        : styleKey === 'preset_11'
         ? '#f97316'
-        : options.id === 'sasuke'
+        : styleKey === 'preset_12'
         ? '#1e1b4b'
-        : options.id === 'kakashi'
+        : styleKey === 'preset_14'
         ? '#1e293b'
         : '#1e293b',
     bumpMap: fabricBump,
@@ -453,8 +455,8 @@ export function createHumanoidRig(options: HumanoidBuildOptions): HumanoidRig {
   collarMesh.position.set(0, 0.59, 0.02);
   torsoGroup.add(collarMesh);
 
-  // Distinct Character Attire Details (All 10 Residents)
-  if (options.id === 'kaelen') {
+  // Distinct NPC Attire Details by visualPreset
+  if (styleKey === 'preset_02') {
     const apronMat = new THREE.MeshStandardMaterial({ color: '#451a03', roughness: 0.78 });
     const apron = new THREE.Mesh(
       new THREE.CylinderGeometry(0.22, 0.23, 0.62, 18, 1, false, -Math.PI * 0.42, Math.PI * 0.84),
@@ -463,11 +465,11 @@ export function createHumanoidRig(options: HumanoidBuildOptions): HumanoidRig {
     apron.position.set(0, 0.15, 0.02);
     apron.scale.set(1.15, 1, 0.78);
     torsoGroup.add(apron);
-  } else if (options.id === 'leo' || options.id === 'alie') {
+  } else if (styleKey === 'preset_03' || styleKey === 'preset_06') {
     const pack = new THREE.Mesh(
       new THREE.BoxGeometry(0.32, 0.38, 0.16),
       new THREE.MeshStandardMaterial({
-        color: options.id === 'alie' ? '#0891b2' : '#047857',
+        color: styleKey === 'preset_06' ? '#0891b2' : '#047857',
         roughness: 0.5,
         metalness: 0.25,
       })
@@ -489,7 +491,7 @@ export function createHumanoidRig(options: HumanoidBuildOptions): HumanoidRig {
     solarPanel.position.set(0, 0.42, -0.31);
     solarPanel.rotation.x = -0.3;
     torsoGroup.add(solarPanel);
-  } else if (options.id === 'maya' || options.id === 'amie') {
+  } else if (styleKey === 'preset_05' || styleKey === 'preset_09') {
     const band = new THREE.Mesh(
       new THREE.TorusGeometry(0.145, 0.024, 10, 24),
       new THREE.MeshStandardMaterial({ color: '#f472b6', metalness: 0.4, roughness: 0.3 })
@@ -497,7 +499,7 @@ export function createHumanoidRig(options: HumanoidBuildOptions): HumanoidRig {
     band.rotation.x = Math.PI / 2;
     band.position.set(0, 0.58, 0.02);
     torsoGroup.add(band);
-  } else if (options.id === 'aria' || options.id === 'joseph') {
+  } else if (styleKey === 'preset_01' || styleKey === 'preset_07') {
     const lapelL = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.36, 0.04), accentMat);
     lapelL.position.set(-0.08, 0.38, 0.18);
     lapelL.rotation.z = -0.15;
@@ -507,8 +509,7 @@ export function createHumanoidRig(options: HumanoidBuildOptions): HumanoidRig {
     lapelR.position.set(0.08, 0.38, 0.18);
     lapelR.rotation.z = 0.15;
     torsoGroup.add(lapelR);
-  } else if (options.id === 'naruto') {
-    // Naruto Shippuden Black Upper Jacket Panel + Red Whirlpool Crest + Sage Scroll on Back
+  } else if (styleKey === 'preset_11') {
     const blackYoke = new THREE.Mesh(
       new THREE.CylinderGeometry(0.258, 0.252, 0.26, 22),
       new THREE.MeshStandardMaterial({ color: '#18181b', roughness: 0.55 })
@@ -517,13 +518,13 @@ export function createHumanoidRig(options: HumanoidBuildOptions): HumanoidRig {
     blackYoke.scale.set(1.19, 1, 0.76);
     torsoGroup.add(blackYoke);
 
-    const uzumakiCrest = new THREE.Mesh(
+    const spiralCrest = new THREE.Mesh(
       new THREE.CylinderGeometry(0.085, 0.085, 0.02, 18),
       new THREE.MeshStandardMaterial({ color: '#ef4444', emissive: '#dc2626', emissiveIntensity: 0.25 })
     );
-    uzumakiCrest.rotation.x = Math.PI / 2;
-    uzumakiCrest.position.set(0, 0.42, -0.195);
-    torsoGroup.add(uzumakiCrest);
+    spiralCrest.rotation.x = Math.PI / 2;
+    spiralCrest.position.set(0, 0.42, -0.195);
+    torsoGroup.add(spiralCrest);
 
     const sageScroll = new THREE.Mesh(
       new THREE.CylinderGeometry(0.085, 0.085, 0.56, 16),
@@ -532,8 +533,7 @@ export function createHumanoidRig(options: HumanoidBuildOptions): HumanoidRig {
     sageScroll.rotation.z = Math.PI / 2;
     sageScroll.position.set(0, 0.16, -0.23);
     torsoGroup.add(sageScroll);
-  } else if (options.id === 'sasuke') {
-    // Sasuke Uchiha High Collar + Purple Rope Obi Belt + Kusanagi Sword Sheath + Uchiha Fan Crest
+  } else if (styleKey === 'preset_12') {
     const highCollar = new THREE.Mesh(
       new THREE.CylinderGeometry(0.165, 0.15, 0.16, 18, 1, true, Math.PI * 0.18, Math.PI * 1.64),
       outfitMat
@@ -557,8 +557,7 @@ export function createHumanoidRig(options: HumanoidBuildOptions): HumanoidRig {
     swordSheath.position.set(0.16, 0.12, -0.2);
     swordSheath.rotation.z = -0.55;
     torsoGroup.add(swordSheath);
-  } else if (options.id === 'kakashi') {
-    // Kakashi Leaf Jonin Tactical Green Flak Vest + High Collar
+  } else if (styleKey === 'preset_14') {
     const flakVest = new THREE.Mesh(
       new THREE.CylinderGeometry(0.268, 0.245, 0.48, 20),
       new THREE.MeshStandardMaterial({ color: '#15803d', roughness: 0.55 })
@@ -575,8 +574,7 @@ export function createHumanoidRig(options: HumanoidBuildOptions): HumanoidRig {
       scrollPouch.position.set(side * 0.1, 0.36, 0.2);
       torsoGroup.add(scrollPouch);
     }
-  } else if (options.id === 'sakura') {
-    // Sakura Haruno Crimson Qipao Tunic Skirt + White Trim Circle
+  } else if (styleKey === 'preset_13') {
     const tunicSkirt = new THREE.Mesh(
       new THREE.CylinderGeometry(0.21, 0.27, 0.32, 18),
       outfitMat
@@ -1055,31 +1053,31 @@ export function createHumanoidRig(options: HumanoidBuildOptions): HumanoidRig {
   const irisColorHex =
     options.isPlayer
       ? '#0284c7'
-      : options.id === 'aria'
+      : styleKey === 'preset_01'
       ? '#059669'
-      : options.id === 'elena'
+      : styleKey === 'preset_04'
       ? '#7c3aed'
-      : options.id === 'maya'
+      : styleKey === 'preset_05'
       ? '#d97706'
-      : options.id === 'leo'
+      : styleKey === 'preset_03'
       ? '#2563eb'
-      : options.id === 'alie'
+      : styleKey === 'preset_06'
       ? '#06b6d4'
-      : options.id === 'joseph'
+      : styleKey === 'preset_07'
       ? '#9333ea'
-      : options.id === 'iysha'
+      : styleKey === 'preset_08'
       ? '#10b981'
-      : options.id === 'amie'
+      : styleKey === 'preset_09'
       ? '#ec4899'
-      : options.id === 'hawa'
+      : styleKey === 'preset_10'
       ? '#f59e0b'
-      : options.id === 'naruto'
+      : styleKey === 'preset_11'
       ? '#0284c7'
-      : options.id === 'sasuke'
+      : styleKey === 'preset_12'
       ? '#ef4444'
-      : options.id === 'sakura'
+      : styleKey === 'preset_13'
       ? '#10b981'
-      : options.id === 'kakashi'
+      : styleKey === 'preset_14'
       ? '#334155'
       : '#4f46e5';
   const irisColorObj = new THREE.Color(irisColorHex);
@@ -1204,7 +1202,7 @@ export function createHumanoidRig(options: HumanoidBuildOptions): HumanoidRig {
   hairBase.castShadow = true;
   neckAndHeadGroup.add(hairBase);
 
-  if (options.id === 'aria') {
+  if (styleKey === 'preset_01') {
     const crownWave = new THREE.Mesh(new THREE.CapsuleGeometry(0.072, 0.16, 10, 14), hairMat);
     crownWave.rotation.z = Math.PI / 2 - 0.12;
     crownWave.position.set(0.01, headCenterY + 0.185, 0.085);
@@ -1215,7 +1213,7 @@ export function createHumanoidRig(options: HumanoidBuildOptions): HumanoidRig {
     sideSweep.position.set(0.035, headCenterY + 0.145, 0.148);
     sideSweep.rotation.z = -0.18;
     neckAndHeadGroup.add(sideSweep);
-  } else if (options.id === 'elena' || options.id === 'iysha' || options.id === 'hawa') {
+  } else if (styleKey === 'preset_04' || styleKey === 'preset_08' || styleKey === 'preset_10') {
     const locksL = new THREE.Mesh(new THREE.CapsuleGeometry(0.062, 0.3, 10, 14), hairMat);
     locksL.position.set(-0.158, headCenterY - 0.085, -0.04);
     locksL.rotation.z = 0.14;
@@ -1234,7 +1232,7 @@ export function createHumanoidRig(options: HumanoidBuildOptions): HumanoidRig {
     softBangs.scale.set(1.55, 0.38, 0.55);
     softBangs.position.set(0, headCenterY + 0.148, 0.148);
     neckAndHeadGroup.add(softBangs);
-  } else if (options.id === 'maya' || options.id === 'amie') {
+  } else if (styleKey === 'preset_05' || styleKey === 'preset_09') {
     const bunL = new THREE.Mesh(new THREE.SphereGeometry(0.088, 16, 16), hairMat);
     bunL.position.set(-0.16, headCenterY + 0.19, -0.04);
     neckAndHeadGroup.add(bunL);
@@ -1247,7 +1245,7 @@ export function createHumanoidRig(options: HumanoidBuildOptions): HumanoidRig {
     fringe.scale.set(1.52, 0.4, 0.58);
     fringe.position.set(0, headCenterY + 0.146, 0.148);
     neckAndHeadGroup.add(fringe);
-  } else if (options.id === 'kaelen') {
+  } else if (styleKey === 'preset_02') {
     const wave = new THREE.Mesh(new THREE.CapsuleGeometry(0.075, 0.16, 10, 14), hairMat);
     wave.rotation.z = Math.PI / 2;
     wave.position.set(0, headCenterY + 0.19, 0.08);
@@ -1262,7 +1260,6 @@ export function createHumanoidRig(options: HumanoidBuildOptions): HumanoidRig {
     beard.scale.set(0.91, 1.02, 0.96);
     neckAndHeadGroup.add(beard);
   } else {
-    // Sleek layered modern swept hair for Player, Leo/Abdullah, Alie, Joseph
     const topSweep = new THREE.Mesh(new THREE.CapsuleGeometry(0.076, 0.15, 10, 14), hairMat);
     topSweep.position.set(0.015, headCenterY + 0.192, 0.085);
     topSweep.rotation.z = Math.PI / 2 - 0.16;
@@ -1275,9 +1272,9 @@ export function createHumanoidRig(options: HumanoidBuildOptions): HumanoidRig {
     neckAndHeadGroup.add(frontLock);
   }
 
-  // Authentic Shinobi Forehead Protector & Anime Spiky Hair Details for Hidden Leaf Residents
-  if (['naruto', 'sasuke', 'sakura', 'kakashi'].includes(options.id)) {
-    const bandColor = options.id === 'sakura' ? '#be123c' : '#1e293b';
+  // Shinobi Forehead Protector & Spiky Hair Details for Konoha NPCs
+  if (['preset_11', 'preset_12', 'preset_13', 'preset_14'].includes(styleKey)) {
+    const bandColor = styleKey === 'preset_13' ? '#be123c' : '#1e293b';
     const hbBand = new THREE.Mesh(
       new THREE.CylinderGeometry(0.205, 0.202, 0.058, 22),
       new THREE.MeshStandardMaterial({ color: bandColor, roughness: 0.5 })
@@ -1292,7 +1289,7 @@ export function createHumanoidRig(options: HumanoidBuildOptions): HumanoidRig {
     metalPlate.position.set(0, headCenterY + 0.115, 0.202);
     neckAndHeadGroup.add(metalPlate);
 
-    if (options.id === 'naruto' || options.id === 'sasuke' || options.id === 'kakashi') {
+    if (styleKey === 'preset_11' || styleKey === 'preset_12' || styleKey === 'preset_14') {
       for (let s = 0; s < 5; s++) {
         const angle = (s - 2) * 0.42;
         const spike = new THREE.Mesh(new THREE.ConeGeometry(0.058, 0.16, 8), hairMat);
@@ -1503,7 +1500,7 @@ export function createHumanoidRig(options: HumanoidBuildOptions): HumanoidRig {
     elbowGroup.position.set(0, -0.26, 0);
     shoulderGroup.add(elbowGroup);
 
-    const isShortSleeve = options.id === 'kaelen' || options.id === 'leo';
+    const isShortSleeve = styleKey === 'preset_02' || styleKey === 'preset_03';
     // Forearm ends cleanly above the wrist so the human wrist & full 5-finger hand are 100% exposed
     const forearm = new THREE.Mesh(
       new THREE.CapsuleGeometry(0.053, 0.13, 10, 14),
@@ -1756,7 +1753,7 @@ export function createHumanoidRig(options: HumanoidBuildOptions): HumanoidRig {
 
     const kneeCap = new THREE.Mesh(
       new THREE.SphereGeometry(0.074, 12, 10),
-      options.id === 'leo' ? skinMat : trousersMat
+      styleKey === 'preset_03' ? skinMat : trousersMat
     );
     kneeCap.position.set(0, 0, 0.015);
     kneeCap.scale.set(0.95, 0.9, 1.05);
@@ -1764,7 +1761,7 @@ export function createHumanoidRig(options: HumanoidBuildOptions): HumanoidRig {
 
     const shin = new THREE.Mesh(
       new THREE.CapsuleGeometry(0.072, 0.3, 10, 16),
-      options.id === 'leo' ? skinMat : trousersMat
+      styleKey === 'preset_03' ? skinMat : trousersMat
     );
     shin.position.set(0, -0.2, 0);
     shin.castShadow = true;
@@ -1953,53 +1950,55 @@ export function animateHumanoidRig({
     state.walkPhase += dt * cadence;
   }
 
-  // 2. Facial Animation: Periodic Blinking, Lip-Sync, Eyebrows & Emotional Expressions
   const isSadOrLonely = emotion === 'Sadness' || emotion === 'Loneliness';
   const isAngryOrJealous = emotion === 'Anger' || emotion === 'Jealousy';
   const isHappyOrAffection =
     emotion === 'Happiness' || emotion === 'Affection' || emotion === 'Excitement';
   const isShyOrFear = emotion === 'Embarrassment' || emotion === 'Fear';
 
-  const blinkPeriod = isShyOrFear ? 2.6 : 4.2;
-  const blinkCycle = (elapsedTime + rig.phaseOffset) % blinkPeriod;
-  const isBlinking = blinkCycle > blinkPeriod - 0.18;
-  const restingLidScale = isSadOrLonely ? 0.35 * emoNorm : isHappyOrAffection ? 0.08 : 0.12;
-  const targetLidScaleY = isBlinking ? 1.05 : restingLidScale;
-  rig.leftEyelid.scale.y = THREE.MathUtils.lerp(rig.leftEyelid.scale.y, targetLidScaleY, 0.35);
-  rig.rightEyelid.scale.y = THREE.MathUtils.lerp(rig.rightEyelid.scale.y, targetLidScaleY, 0.35);
+  // 2. Facial Animation: Periodic Blinking, Lip-Sync, Eyebrows & Emotional Expressions (Skipped when distant to save CPU/GPU)
+  if (!isDistant) {
+    const blinkPeriod = isShyOrFear ? 2.6 : 4.2;
+    const blinkCycle = (elapsedTime + rig.phaseOffset) % blinkPeriod;
+    const isBlinking = blinkCycle > blinkPeriod - 0.18;
+    const restingLidScale = isSadOrLonely ? 0.35 * emoNorm : isHappyOrAffection ? 0.08 : 0.12;
+    const targetLidScaleY = isBlinking ? 1.05 : restingLidScale;
+    rig.leftEyelid.scale.y = THREE.MathUtils.lerp(rig.leftEyelid.scale.y, targetLidScaleY, 0.35);
+    rig.rightEyelid.scale.y = THREE.MathUtils.lerp(rig.rightEyelid.scale.y, targetLidScaleY, 0.35);
 
-  const talkMouthScale = 0.3 + Math.abs(Math.sin(elapsedTime * 14 + rig.phaseOffset)) * 0.95;
-  const isLaughingOrCheering = emote === 'laugh' || emote === 'cheer' || emote === 'dance';
-  const idleMouthY = isLaughingOrCheering
-    ? 0.68 + Math.abs(Math.sin(elapsedTime * 12)) * 0.45
-    : isHappyOrAffection
-    ? 0.34
-    : isSadOrLonely
-    ? 0.18
-    : 0.25;
-  const idleMouthX = isLaughingOrCheering ? 1.45 : isHappyOrAffection ? 1.22 : isSadOrLonely ? 0.85 : 1.0;
-  const blendedMouthY = THREE.MathUtils.lerp(idleMouthY, talkMouthScale, state.talkWeight);
-  rig.mouthMesh.scale.y = THREE.MathUtils.lerp(rig.mouthMesh.scale.y, blendedMouthY, 0.3);
-  rig.mouthMesh.scale.x = THREE.MathUtils.lerp(rig.mouthMesh.scale.x, idleMouthX, 0.2);
+    const talkMouthScale = 0.3 + Math.abs(Math.sin(elapsedTime * 14 + rig.phaseOffset)) * 0.95;
+    const isLaughingOrCheering = emote === 'laugh' || emote === 'cheer' || emote === 'dance';
+    const idleMouthY = isLaughingOrCheering
+      ? 0.68 + Math.abs(Math.sin(elapsedTime * 12)) * 0.45
+      : isHappyOrAffection
+      ? 0.34
+      : isSadOrLonely
+      ? 0.18
+      : 0.25;
+    const idleMouthX = isLaughingOrCheering ? 1.45 : isHappyOrAffection ? 1.22 : isSadOrLonely ? 0.85 : 1.0;
+    const blendedMouthY = THREE.MathUtils.lerp(idleMouthY, talkMouthScale, state.talkWeight);
+    rig.mouthMesh.scale.y = THREE.MathUtils.lerp(rig.mouthMesh.scale.y, blendedMouthY, 0.3);
+    rig.mouthMesh.scale.x = THREE.MathUtils.lerp(rig.mouthMesh.scale.x, idleMouthX, 0.2);
 
-  const emotionBrowOffset = isHappyOrAffection
-    ? 0.008 * emoNorm
-    : isAngryOrJealous
-    ? -0.009 * emoNorm
-    : isSadOrLonely
-    ? -0.005 * emoNorm
-    : 0;
-  const browLift = Math.sin(elapsedTime * 5) * 0.008 * state.talkWeight + emotionBrowOffset;
-  const browTilt = isAngryOrJealous
-    ? 0.18 * emoNorm
-    : isSadOrLonely
-    ? -0.14 * emoNorm
-    : 0;
+    const emotionBrowOffset = isHappyOrAffection
+      ? 0.008 * emoNorm
+      : isAngryOrJealous
+      ? -0.009 * emoNorm
+      : isSadOrLonely
+      ? -0.005 * emoNorm
+      : 0;
+    const browLift = Math.sin(elapsedTime * 5) * 0.008 * state.talkWeight + emotionBrowOffset;
+    const browTilt = isAngryOrJealous
+      ? 0.18 * emoNorm
+      : isSadOrLonely
+      ? -0.14 * emoNorm
+      : 0;
 
-  rig.leftBrow.position.y = THREE.MathUtils.lerp(rig.leftBrow.position.y, 0.372 + browLift, 0.25);
-  rig.rightBrow.position.y = THREE.MathUtils.lerp(rig.rightBrow.position.y, 0.372 + browLift, 0.25);
-  rig.leftBrow.rotation.z = THREE.MathUtils.lerp(rig.leftBrow.rotation.z, -browTilt, 0.2);
-  rig.rightBrow.rotation.z = THREE.MathUtils.lerp(rig.rightBrow.rotation.z, browTilt, 0.2);
+    rig.leftBrow.position.y = THREE.MathUtils.lerp(rig.leftBrow.position.y, 0.372 + browLift, 0.25);
+    rig.rightBrow.position.y = THREE.MathUtils.lerp(rig.rightBrow.position.y, 0.372 + browLift, 0.25);
+    rig.leftBrow.rotation.z = THREE.MathUtils.lerp(rig.leftBrow.rotation.z, -browTilt, 0.2);
+    rig.rightBrow.rotation.z = THREE.MathUtils.lerp(rig.rightBrow.rotation.z, browTilt, 0.2);
+  }
 
   // 3. Head Look-At Tracking, Emotional Head Posture & Conversational Nodding
   const idleHeadYaw = Math.sin(elapsedTime * 0.9 + rig.phaseOffset) * 0.09;
