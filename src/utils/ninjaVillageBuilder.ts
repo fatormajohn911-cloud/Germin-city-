@@ -4,7 +4,7 @@ import { BuildingId } from '../types/game';
 export interface NinjaVillageBuildResult {
   group: THREE.Group;
   buildingPickMeshes: { id: BuildingId; meshes: THREE.Object3D[] }[];
-  updateAnimations: (elapsedTime: number, isNight: boolean) => void;
+  updateAnimations: (elapsedTime: number, isNight: boolean, rainWetness?: number) => void;
 }
 
 function createTextBannerTexture(
@@ -1639,87 +1639,183 @@ export function buildNinjaVillageAndHighway(): NinjaVillageBuildResult {
   highwayRoot.add(instFencePosts);
 
   // ============================================================================
-  // PART 2: THE HIDDEN LEAF NINJA VILLAGE (KONOHA SANCTUARY)
-  // Designed to match the reference bird's-eye master plan & district cards:
-  //   - Main Gate (South, z = -308) with green Konoha plaque & red entrance banners
-  //   - Central Village (Center, z = -356) with 4-tiered teal & terracotta Rotunda Pagoda
-  //   - Food District / Ramen (SW, x = -20, z = -332) & Ichiraku Ramen (E, x = 24, z = -346)
-  //   - Market District (SE, x = 16, z = -330) with colorful bazaar stalls
-  //   - Shopping District (W, x = -42, z = -354) & Residential District (NW, x = -58, z = -384)
-  //   - Training Grounds (NW-Center, x = -38, z = -342 & x = -26, z = -388)
-  //   - Eastern Turquoise River Gorge, 3 Arch Bridges & Ninja Academy Campus (E, x = 32..64)
-  //   - Administration District, Blue-Domed Civic Hall & Konoha Hospital (N, z = -396..-414)
-  //   - Hokage Mountain (North Cliff Backdrop, z = -436) with all 7 sculpted Hokage faces!
+  // PART 2: THE EXPANDED HIDDEN LEAF NINJA VILLAGE (KONOHA SANCTUARY)
+  // Spacious, non-overlapping master plan anchored at Main Gate (0, -308) -> world (0, -788):
+  //   - Main Gate & Entrance Plaza (South, z = -308..-330)
+  //   - Ave 1: South Market & Arena Avenue (z = -336, E-W across South Bridge 1)
+  //   - Central Village Plaza & Pagoda Archway (0, -364), Market Bazaar, Food & Flower Shops
+  //   - Training Grounds #3 & Western Stream (-62, -368)
+  //   - Ave 2: Mid-Village Training & Academy Avenue (z = -392, E-W across Central Bridge 2)
+  //   - West Ninja Academy w/ Swing (-62, -420), Civic Hall (-24, -418), Hospital (+26, -418)
+  //   - East-Bank Ninja Academy Campus (+98, -418) & Chunin Exam Arena (+98, -364)
+  //   - Ave 3: North Administration, Hospital & Clan Avenue (z = -444, E-W across North Bridge 3)
+  //   - Hokage HQ (0, -462), Hokage Mountain Viewing Terrace (z = -482), Uchiha Compound (+98, -462)
+  //   - Hokage Mountain Sandstone Massif (North Cliff Backdrop, z = -516) with all 7 Hokage faces!
   // ============================================================================
   const villageGround = new THREE.Mesh(
-    new THREE.CylinderGeometry(106, 112, 0.6, 56),
+    new THREE.CylinderGeometry(152, 158, 0.6, 64),
     villageGrassMat
   );
-  villageGround.position.set(0, -0.3, -374);
+  villageGround.position.set(0, -0.3, -414);
   villageGround.receiveShadow = true;
   villageGround.userData = { type: 'ground' };
   root.add(villageGround);
 
-  // Central Earthen & Cobblestone Shinobi Thoroughfare + District Cross Streets
-  const mainVillageAve = new THREE.Mesh(
-    new THREE.BoxGeometry(12.8, 0.18, 96),
-    villageEarthRoadMat
+  // Southern gate apron turf connecting cleanly to Forest/Torii approach
+  const southApronGround = new THREE.Mesh(
+    new THREE.BoxGeometry(224, 0.6, 44),
+    villageGrassMat
   );
-  mainVillageAve.position.set(0, 0.04, -354);
-  mainVillageAve.receiveShadow = true;
-  mainVillageAve.userData = { type: 'ground' };
-  root.add(mainVillageAve);
+  southApronGround.position.set(0, -0.31, -308);
+  southApronGround.receiveShadow = true;
+  southApronGround.userData = { type: 'ground' };
+  root.add(southApronGround);
 
-  const crossVillageStreetSouth = new THREE.Mesh(
-    new THREE.BoxGeometry(104, 0.17, 9.5),
-    villageEarthRoadMat
-  );
-  crossVillageStreetSouth.position.set(-4, 0.035, -338);
-  crossVillageStreetSouth.receiveShadow = true;
-  crossVillageStreetSouth.userData = { type: 'ground' };
-  root.add(crossVillageStreetSouth);
+  // Hierarchical Street Helper: builds distinct raised stone sidewalks + inner earthen roadway
+  const createKonohaStreet = (
+    x: number,
+    z: number,
+    width: number,
+    length: number,
+    sidewalkWidth = 1.8
+  ) => {
+    const streetGroup = new THREE.Group();
+    const isEW = width > length;
+    const swBed = new THREE.Mesh(
+      new THREE.BoxGeometry(
+        isEW ? width : width + sidewalkWidth * 2,
+        0.13,
+        isEW ? length + sidewalkWidth * 2 : length
+      ),
+      villageStonePavingMat
+    );
+    swBed.position.set(x, 0.025, z);
+    swBed.receiveShadow = true;
+    swBed.userData = { type: 'ground' };
+    streetGroup.add(swBed);
 
-  const crossVillageStreetNorth = new THREE.Mesh(
-    new THREE.BoxGeometry(108, 0.17, 10.0),
-    villageEarthRoadMat
+    const roadBed = new THREE.Mesh(
+      new THREE.BoxGeometry(width, 0.17, length),
+      villageEarthRoadMat
+    );
+    roadBed.position.set(x, 0.04, z);
+    roadBed.receiveShadow = true;
+    roadBed.userData = { type: 'ground' };
+    streetGroup.add(roadBed);
+
+    root.add(streetGroup);
+  };
+
+  // 1. Grand Central Hokage Avenue (N-S spine: Main Gate z = -308 to Hokage Plaza z = -444)
+  createKonohaStreet(0, -377, 10.0, 138, 2.2);
+
+  // 2. Avenue 1 — South Market & Chunin Arena Avenue (z = -336, width 8.5m + 1.75m sidewalks)
+  createKonohaStreet(0, -336, 208, 8.5, 1.75);
+
+  // 3. Avenue 2 — Mid-Village Training & Academy Avenue (z = -392, width 8.5m + 1.75m sidewalks)
+  createKonohaStreet(0, -392, 208, 8.5, 1.75);
+
+  // 4. Avenue 3 — North Administration, Hospital & Uchiha Avenue (z = -444, width 8.5m + 1.75m sidewalks)
+  createKonohaStreet(0, -444, 208, 8.5, 1.75);
+
+  // 5. West Market, Training, Academy & Hokage Overlook Connector Street (x = -42, z = -334..-486)
+  createKonohaStreet(-42, -410, 7.0, 152, 1.5);
+
+  // 6. Far-West Shopping & Residential Hillside Lane (x = -82, z = -336..-448)
+  createKonohaStreet(-82, -392, 6.4, 118, 1.4);
+
+  // 7. East-Bank Riverside Avenue (x = +74, z = -336..-448, clear east of East River Gorge)
+  createKonohaStreet(74, -392, 7.0, 118, 1.5);
+
+  // 7B. Hokage Overlook East Garden Walkway connecting Hokage Plaza (z = -444) north to Viewing Promenade (z = -484)
+  const hokageEastWalk = new THREE.Mesh(
+    new THREE.BoxGeometry(4.4, 0.16, 40),
+    villageStonePavingMat
   );
-  crossVillageStreetNorth.position.set(-2, 0.035, -382);
-  crossVillageStreetNorth.receiveShadow = true;
-  crossVillageStreetNorth.userData = { type: 'ground' };
-  root.add(crossVillageStreetNorth);
+  hokageEastWalk.position.set(20.2, 0.03, -464);
+  hokageEastWalk.receiveShadow = true;
+  hokageEastWalk.userData = { type: 'ground' };
+  root.add(hokageEastWalk);
+
+  // 8. Hokage Mountain Scenic Viewing Promenade (z = -484, x = -80..+42)
+  const hokageOverlookPromenade = new THREE.Mesh(
+    new THREE.BoxGeometry(126, 0.2, 11.5),
+    villageStonePavingMat
+  );
+  hokageOverlookPromenade.position.set(-19, 0.05, -484);
+  hokageOverlookPromenade.receiveShadow = true;
+  hokageOverlookPromenade.userData = { type: 'ground' };
+  root.add(hokageOverlookPromenade);
+
+  // Low stone balustrade along the north edge of Hokage Viewing Promenade
+  for (let bx = -78; bx <= 40; bx += 6.0) {
+    const post = new THREE.Mesh(new THREE.BoxGeometry(0.65, 1.05, 0.65), sandstoneStrataMat);
+    post.position.set(bx, 0.55, -489.6);
+    post.castShadow = true;
+    post.userData = { type: 'decor' };
+    root.add(post);
+    if (bx < 38) {
+      const rail = new THREE.Mesh(new THREE.BoxGeometry(5.6, 0.28, 0.34), sandstoneCliffMat);
+      rail.position.set(bx + 3.0, 0.88, -489.6);
+      rail.userData = { type: 'decor' };
+      root.add(rail);
+    }
+  }
+
+  // Dedicated Paved District Courtyards & Entrance Plazas
+  const courtyardSpecs: [number, number, number, number][] = [
+    [0, -319, 28, 16], // Main Gate Arrival Plaza
+    [25, -321, 28, 14], // Market Bazaar Square
+    [29, -351, 32, 16], // Ichiraku & Dango Lantern Plaza
+    [-24, -350, 18, 14], // Yamanaka Flowers Forecourt
+    [-62, -412, 26, 22], // West Ninja Academy Courtyard
+    [26, -422, 26, 22], // Konoha General Hospital Courtyard
+    [-24, -422, 24, 22], // Blue Civic Hall Forecourt
+    [-24.5, -459, 10, 10], // Hokage Overlook Two-Place Pad
+    [98, -355, 30, 26], // Chunin Arena Southern Approach Plaza
+    [98, -459, 26, 20], // Uchiha Compound Inner Courtyard
+  ];
+  for (const [cx, cz, cw, cl] of courtyardSpecs) {
+    const pad = new THREE.Mesh(new THREE.BoxGeometry(cw, 0.16, cl), villageStonePavingMat);
+    pad.position.set(cx, 0.03, cz);
+    pad.receiveShadow = true;
+    pad.userData = { type: 'ground' };
+    root.add(pad);
+  }
 
   // Grand Circular Central Village & Hokage Plazas
   const centralVillagePlazaDisc = new THREE.Mesh(
-    new THREE.CylinderGeometry(19, 19, 0.19, 36),
+    new THREE.CylinderGeometry(21, 21, 0.19, 36),
     villageStonePavingMat
   );
-  centralVillagePlazaDisc.position.set(0, 0.045, -356);
+  centralVillagePlazaDisc.position.set(0, 0.045, -364);
   centralVillagePlazaDisc.receiveShadow = true;
   centralVillagePlazaDisc.userData = { type: 'ground' };
   root.add(centralVillagePlazaDisc);
 
   const hokagePlazaDisc = new THREE.Mesh(
-    new THREE.CylinderGeometry(24, 24, 0.2, 36),
+    new THREE.CylinderGeometry(22, 22, 0.2, 36),
     villageStonePavingMat
   );
-  hokagePlazaDisc.position.set(0, 0.05, -396);
+  hokagePlazaDisc.position.set(0, 0.05, -444);
   hokagePlazaDisc.receiveShadow = true;
   hokagePlazaDisc.userData = { type: 'ground' };
   root.add(hokagePlazaDisc);
 
   // ============================================================================
-  // EASTERN TURQUOISE MOUNTAIN RIVER GORGE & 3 TRADITIONAL ARCH BRIDGES
-  // (Matches the scenic whitewater river cutting down the east side in the reference image!)
+  // EASTERN TURQUOISE MOUNTAIN RIVER GORGE & 3 BRIDGE-ALIGNED ARCH CROSSINGS
+  // Positioned cleanly along x ≈ +54..+61, well east of Hospital (+26) and west of East-Bank Ave (+74)
   // ============================================================================
   const eastRiverGroup = new THREE.Group();
   eastRiverGroup.name = 'EasternRiverGorge';
   root.add(eastRiverGroup);
 
   const riverSegments: [number, number, number, number, number][] = [
-    [25, -412, 8.5, 36, -0.12],
-    [28, -380, 9.2, 36, -0.1],
-    [31, -348, 9.8, 36, -0.08],
-    [33, -316, 10.4, 34, -0.05],
+    [54, -472, 8.5, 44, -0.06],
+    [56, -430, 9.0, 44, -0.05],
+    [58, -388, 9.5, 44, -0.05],
+    [60, -346, 10.0, 44, -0.04],
+    [61, -308, 10.4, 38, -0.03],
   ];
   const foamMat = new THREE.MeshBasicMaterial({
     color: '#e0f2fe',
@@ -1746,41 +1842,43 @@ export function buildNinjaVillageAndHighway(): NinjaVillageBuildResult {
         new THREE.DodecahedronGeometry(1.35, 1),
         sandstoneStrataMat
       );
-      bankRock.scale.set(1.3, 0.65, 1.8);
-      bankRock.position.set(rx + side * (rw * 0.54), 0.35, rz - 6);
+      bankRock.scale.set(1.2, 0.65, 1.7);
+      // Offset away from bridge Z lines (-336, -392, -444) so rocks never block roads
+      const rockZ = rz - 11;
+      bankRock.position.set(rx + side * (rw * 0.56), 0.35, rockZ);
       bankRock.userData = { type: 'decor' };
       eastRiverGroup.add(bankRock);
     }
   }
 
-  // 3 Iconic Arched Red-and-Stone Bridges spanning the Eastern River Gorge
+  // 3 Iconic Arched Red-and-Stone Bridges aligned directly with Avenue 1 (-336), Avenue 2 (-392), and Avenue 3 (-444)
   for (const [bx, bz] of [
-    [32.5, -322], // South Outer Forest Bridge
-    [30.5, -354], // Central Ninja Academy Main Bridge
-    [26.5, -384], // North Administration-to-Academy Bridge
+    [60.2, -336], // South Market-to-Arena Bridge (Avenue 1)
+    [57.8, -392], // Central Academy-to-Training Bridge (Avenue 2)
+    [55.4, -444], // North Hospital-to-Uchiha Bridge (Avenue 3)
   ]) {
     const eBridge = new THREE.Group();
     eBridge.position.set(bx, 0, bz);
-    const deck = new THREE.Mesh(new THREE.BoxGeometry(13.5, 0.48, 6.4), villageStonePavingMat);
-    deck.position.y = 0.42;
+    const deck = new THREE.Mesh(new THREE.BoxGeometry(16.0, 0.42, 9.2), villageStonePavingMat);
+    deck.position.y = 0.24;
     deck.castShadow = true;
     deck.receiveShadow = true;
     deck.userData = { type: 'ground' };
     eBridge.add(deck);
 
     for (const zSide of [-1, 1]) {
-      const parapet = new THREE.Mesh(new THREE.BoxGeometry(13.6, 1.15, 0.36), crimsonLacquerMat);
-      parapet.position.set(0, 1.05, zSide * 2.95);
+      const parapet = new THREE.Mesh(new THREE.BoxGeometry(16.2, 1.15, 0.38), crimsonLacquerMat);
+      parapet.position.set(0, 0.92, zSide * 4.4);
       parapet.castShadow = true;
       parapet.userData = { type: 'decor' };
       eBridge.add(parapet);
 
-      for (const px of [-5.8, 0, 5.8]) {
+      for (const px of [-7.0, 0, 7.0]) {
         const post = new THREE.Mesh(
-          new THREE.CylinderGeometry(0.22, 0.24, 1.55, 8),
+          new THREE.CylinderGeometry(0.24, 0.26, 1.55, 8),
           crimsonLacquerMat
         );
-        post.position.set(px, 1.18, zSide * 2.95);
+        post.position.set(px, 1.05, zSide * 4.4);
         post.userData = { type: 'decor' };
         eBridge.add(post);
       }
@@ -1788,20 +1886,20 @@ export function buildNinjaVillageAndHighway(): NinjaVillageBuildResult {
     eastRiverGroup.add(eBridge);
   }
 
-  // Western Training Stream & Arched Red Footbridge
-  const villageStream = new THREE.Mesh(new THREE.BoxGeometry(52, 0.14, 4.4), riverWaterMat);
-  villageStream.position.set(-34, 0.02, -356);
+  // Western Training Stream & Arched Red Footbridge (cleanly inside Training Park between West Streets)
+  const villageStream = new THREE.Mesh(new THREE.BoxGeometry(28, 0.14, 4.2), riverWaterMat);
+  villageStream.position.set(-62, 0.02, -349);
   villageStream.userData = { type: 'decor' };
   root.add(villageStream);
 
-  const streamBridge = new THREE.Mesh(new THREE.BoxGeometry(6.2, 0.45, 6.4), crimsonLacquerMat);
-  streamBridge.position.set(-22, 0.28, -356);
+  const streamBridge = new THREE.Mesh(new THREE.BoxGeometry(6.4, 0.38, 6.2), crimsonLacquerMat);
+  streamBridge.position.set(-62, 0.22, -349);
   streamBridge.castShadow = true;
   streamBridge.userData = { type: 'ground' };
   root.add(streamBridge);
 
   // ----------------------------------------------------------------------------
-  // LANDMARK 1: THE MAIN GATE (x = 0, z = -308)
+  // LANDMARK 1: THE MAIN GATE (x = 0, z = -308 -> world z = -788)
   // Matches the "Main Gate - The journey begins here" reference card & bird's-eye view!
   // ----------------------------------------------------------------------------
   const gateGroup = new THREE.Group();
@@ -1813,44 +1911,81 @@ export function buildNinjaVillageAndHighway(): NinjaVillageBuildResult {
       new THREE.BoxGeometry(5.4, 9.8, 5.2),
       sandstoneStrataMat
     );
-    stoneBastion.position.set(side * 8.4, 4.9, 0);
+    stoneBastion.position.set(side * 10.6, 4.9, 0);
     stoneBastion.castShadow = true;
     stoneBastion.receiveShadow = true;
     stoneBastion.userData = { type: 'decor' };
     gateGroup.add(stoneBastion);
 
     const timberPillar = new THREE.Mesh(new THREE.BoxGeometry(4.2, 11.5, 4.2), darkTimberMat);
-    timberPillar.position.set(side * 6.8, 5.75, 0);
+    timberPillar.position.set(side * 9.3, 5.75, 0);
     timberPillar.castShadow = true;
     timberPillar.userData = { type: 'decor' };
     gateGroup.add(timberPillar);
 
-    // Fortress Wall segments extending left and right into the Outer Forest
-    const wallSeg = new THREE.Mesh(new THREE.BoxGeometry(38, 7.8, 3.2), sandstoneStrataMat);
-    wallSeg.position.set(side * 29, 3.9, 0);
-    wallSeg.castShadow = true;
-    wallSeg.receiveShadow = true;
-    wallSeg.userData = { type: 'decor' };
-    gateGroup.add(wallSeg);
+    // Fortress Wall segments extending cleanly across the expanded South Valley Perimeter
+    // Leave an open river channel gap on the East side (x ≈ +55..+67) so East River flows freely under a wall archway!
+    if (side === -1) {
+      const wallSeg = new THREE.Mesh(new THREE.BoxGeometry(90, 7.8, 3.2), sandstoneStrataMat);
+      wallSeg.position.set(-58.3, 3.9, 0);
+      wallSeg.castShadow = true;
+      wallSeg.receiveShadow = true;
+      wallSeg.userData = { type: 'decor' };
+      gateGroup.add(wallSeg);
 
-    const wallRoof = createPagodaRoof(39, 4.4, 1.9, terracottaRoofMat);
-    wallRoof.position.set(side * 29, 7.8, 0);
-    gateGroup.add(wallRoof);
+      const wallRoof = createPagodaRoof(91, 4.4, 1.9, terracottaRoofMat);
+      wallRoof.position.set(-58.3, 7.8, 0);
+      gateGroup.add(wallRoof);
+    } else {
+      // East wall split neatly around the Eastern River Gorge (x = 54..68)
+      const wallSegInner = new THREE.Mesh(new THREE.BoxGeometry(40, 7.8, 3.2), sandstoneStrataMat);
+      wallSegInner.position.set(33.3, 3.9, 0);
+      wallSegInner.castShadow = true;
+      wallSegInner.receiveShadow = true;
+      wallSegInner.userData = { type: 'decor' };
+      gateGroup.add(wallSegInner);
+
+      const wallRoofInner = createPagodaRoof(41, 4.4, 1.9, terracottaRoofMat);
+      wallRoofInner.position.set(33.3, 7.8, 0);
+      gateGroup.add(wallRoofInner);
+
+      const wallSegOuter = new THREE.Mesh(new THREE.BoxGeometry(36, 7.8, 3.2), sandstoneStrataMat);
+      wallSegOuter.position.set(87, 3.9, 0);
+      wallSegOuter.castShadow = true;
+      wallSegOuter.receiveShadow = true;
+      wallSegOuter.userData = { type: 'decor' };
+      gateGroup.add(wallSegOuter);
+
+      const wallRoofOuter = createPagodaRoof(37, 4.4, 1.9, terracottaRoofMat);
+      wallRoofOuter.position.set(87, 7.8, 0);
+      gateGroup.add(wallRoofOuter);
+
+      // River watergate lintel spanning high over the river channel
+      const watergateBeam = new THREE.Mesh(new THREE.BoxGeometry(16, 2.2, 3.2), sandstoneStrataMat);
+      watergateBeam.position.set(61, 6.7, 0);
+      watergateBeam.castShadow = true;
+      watergateBeam.userData = { type: 'decor' };
+      gateGroup.add(watergateBeam);
+
+      const watergateRoof = createPagodaRoof(18, 4.4, 1.9, terracottaRoofMat);
+      watergateRoof.position.set(61, 7.8, 0);
+      gateGroup.add(watergateRoof);
+    }
 
     // Massive Open Swinging Wooden Gate Door panels
     const openDoor = new THREE.Mesh(new THREE.BoxGeometry(5.0, 8.2, 0.65), warmWoodMat);
-    openDoor.position.set(side * 6.4, 4.1, -2.6);
+    openDoor.position.set(side * 8.2, 4.1, -2.6);
     openDoor.rotation.y = side * 1.15;
     openDoor.castShadow = true;
     openDoor.userData = { type: 'decor' };
     gateGroup.add(openDoor);
 
-    // Tall Red Vertical Entrance Banner on Wooden Pole (from the "Main Gate" card!)
+    // Tall Red Vertical Entrance Banner on Wooden Pole
     const bannerPole = new THREE.Mesh(
       new THREE.CylinderGeometry(0.14, 0.16, 8.6, 8),
       darkTimberMat
     );
-    bannerPole.position.set(side * 8.6, 4.3, 4.2);
+    bannerPole.position.set(side * 10.6, 4.3, 4.2);
     bannerPole.userData = { type: 'decor' };
     gateGroup.add(bannerPole);
 
@@ -1858,7 +1993,7 @@ export function buildNinjaVillageAndHighway(): NinjaVillageBuildResult {
       new THREE.BoxGeometry(1.55, 5.8, 0.1),
       crimsonLacquerMat
     );
-    vBanner.position.set(side * 8.6, 4.6, 4.45);
+    vBanner.position.set(side * 10.6, 4.6, 4.45);
     vBanner.castShadow = true;
     vBanner.userData = { type: 'decor' };
     gateGroup.add(vBanner);
@@ -1868,20 +2003,20 @@ export function buildNinjaVillageAndHighway(): NinjaVillageBuildResult {
       goldTrimMat
     );
     vBannerEmblem.rotation.x = Math.PI / 2;
-    vBannerEmblem.position.set(side * 8.6, 5.6, 4.5);
+    vBannerEmblem.position.set(side * 10.6, 5.6, 4.5);
     vBannerEmblem.userData = { type: 'decor' };
     gateGroup.add(vBannerEmblem);
   }
 
   // Stone Arch Lintel Beam spanning above the roadway
-  const gateLintel = new THREE.Mesh(new THREE.BoxGeometry(19.5, 2.4, 4.8), sandstoneStrataMat);
+  const gateLintel = new THREE.Mesh(new THREE.BoxGeometry(23.5, 2.4, 4.8), sandstoneStrataMat);
   gateLintel.position.set(0, 9.4, 0);
   gateLintel.castShadow = true;
   gateLintel.userData = { type: 'decor' };
   gateGroup.add(gateLintel);
 
   // Double-Tiered Curved Terracotta-Orange & Gold Pagoda Roof crowning the Main Gate
-  const gateLowerRoof = createPagodaRoof(25.5, 9.2, 3.5, terracottaRoofMat);
+  const gateLowerRoof = createPagodaRoof(29.5, 9.2, 3.5, terracottaRoofMat);
   gateLowerRoof.position.set(0, 10.6, 0);
   gateGroup.add(gateLowerRoof);
 
@@ -1907,71 +2042,70 @@ export function buildNinjaVillageAndHighway(): NinjaVillageBuildResult {
     gateGroup.add(gateSignMesh);
   }
 
-  gateGroup.add(createStoneLantern(-11.5, 0, 4.5, 1.25));
-  gateGroup.add(createStoneLantern(11.5, 0, 4.5, 1.25));
+  gateGroup.add(createStoneLantern(-14.0, 0, 4.5, 1.25));
+  gateGroup.add(createStoneLantern(14.0, 0, 4.5, 1.25));
   root.add(gateGroup);
 
   // ----------------------------------------------------------------------------
-  // LANDMARK 1B: CENTRAL VILLAGE GRAND ROTUNDA PAGODA (x = 0, z = -356)
-  // Matches the centerpiece 4-tiered circular turquoise & terracotta pagoda labeled
-  // "Central Village" in the reference image, with a wide drive-through archway at ground level!
+  // LANDMARK 1B: CENTRAL VILLAGE GRAND ROTUNDA PAGODA (x = 0, z = -364)
+  // Wide 14.8m clear archway straddling Grand Central Avenue cleanly!
   // ----------------------------------------------------------------------------
   const centralRotundaGroup = new THREE.Group();
-  centralRotundaGroup.position.set(0, 0, -356);
+  centralRotundaGroup.position.set(0, 0, -364);
 
-  // Ground-floor grand colonnade pillars on Left & Right of the main avenue (x = ±7.8m so cars & NPCs pass freely!)
+  // Ground-floor grand colonnade pillars on Left & Right of the main avenue (inner clearance x = ±7.4m!)
   for (const side of [-1, 1]) {
     const sideBastion = new THREE.Mesh(
       new THREE.BoxGeometry(4.8, 6.2, 11.5),
       warmCreamWallMat
     );
-    sideBastion.position.set(side * 8.4, 3.1, 0);
+    sideBastion.position.set(side * 9.8, 3.1, 0);
     sideBastion.castShadow = true;
     sideBastion.receiveShadow = true;
     centralRotundaGroup.add(sideBastion);
 
     // Warm glowing shop windows on ground-level colonnade
     const winStrip = new THREE.Mesh(new THREE.BoxGeometry(0.18, 2.2, 8.2), nightWindowMat);
-    winStrip.position.set(side * 5.95, 2.6, 0);
+    winStrip.position.set(side * 7.35, 2.6, 0);
     centralRotundaGroup.add(winStrip);
 
-    // Flanking Turret Annexes (seen around the Central Village Pagoda in the reference image)
+    // Flanking Turret Annexes
     const turret = new THREE.Mesh(
       new THREE.CylinderGeometry(3.4, 3.6, 9.2, 16),
       warmCreamWallMat
     );
-    turret.position.set(side * 12.8, 4.6, 2.2);
+    turret.position.set(side * 14.4, 4.6, 2.2);
     turret.castShadow = true;
     centralRotundaGroup.add(turret);
 
     const turretRoof = createPagodaRoof(8.2, 8.2, 2.8, tealPagodaRoofMat);
-    turretRoof.position.set(side * 12.8, 9.2, 2.2);
+    turretRoof.position.set(side * 14.4, 9.2, 2.2);
     centralRotundaGroup.add(turretRoof);
   }
 
   // Tier 1: Wide Circular Drum & Turquoise-Teal Pagoda Roof spanning high above the avenue (y = 6.2m+)
   const rotundaTier1 = new THREE.Mesh(
-    new THREE.CylinderGeometry(11.2, 11.8, 4.2, 28),
+    new THREE.CylinderGeometry(12.2, 12.8, 4.2, 28),
     warmCreamWallMat
   );
   rotundaTier1.position.y = 8.3;
   rotundaTier1.castShadow = true;
   centralRotundaGroup.add(rotundaTier1);
 
-  const rotundaRoof1 = createPagodaRoof(25.5, 25.5, 3.2, tealPagodaRoofMat);
+  const rotundaRoof1 = createPagodaRoof(28.0, 28.0, 3.2, tealPagodaRoofMat);
   rotundaRoof1.position.y = 10.4;
   centralRotundaGroup.add(rotundaRoof1);
 
   // Tier 2: Crimson-and-Gold Balcony Drum & Terracotta Pagoda Roof
   const rotundaTier2 = new THREE.Mesh(
-    new THREE.CylinderGeometry(8.6, 9.2, 3.8, 24),
+    new THREE.CylinderGeometry(8.8, 9.4, 3.8, 24),
     crimsonLacquerMat
   );
   rotundaTier2.position.y = 13.4;
   rotundaTier2.castShadow = true;
   centralRotundaGroup.add(rotundaTier2);
 
-  const rotundaRoof2 = createPagodaRoof(20.2, 20.2, 3.0, terracottaRoofMat);
+  const rotundaRoof2 = createPagodaRoof(20.8, 20.8, 3.0, terracottaRoofMat);
   rotundaRoof2.position.y = 15.3;
   centralRotundaGroup.add(rotundaRoof2);
 
@@ -1998,19 +2132,19 @@ export function buildNinjaVillageAndHighway(): NinjaVillageBuildResult {
   root.add(centralRotundaGroup);
 
   // ----------------------------------------------------------------------------
-  // LANDMARK 2: THE COLOSSAL HOKAGE MOUNTAIN (x = 0, z = -436)
+  // LANDMARK 2: THE COLOSSAL HOKAGE MOUNTAIN (x = 0, z = -516 -> world z = -996)
   // Warm realistic sandstone cliff massif with ALL 7 SCULPTED HOKAGE FACES,
-  // cliff-top pine forest, surrounding valley canyon walls, and distant alpine peaks!
+  // widened to embrace the expanded valley with canyon flanks at x = ±128..±134!
   // ----------------------------------------------------------------------------
   const hokageMountainGroup = new THREE.Group();
-  hokageMountainGroup.position.set(0, 0, -436);
+  hokageMountainGroup.position.set(0, 0, -516);
 
   // Warm Sandstone Escarpment Base & Layered Horizontal Strata Ledges
   const mainCliffWall = new THREE.Mesh(
-    new THREE.BoxGeometry(156, 48, 28),
+    new THREE.BoxGeometry(250, 52, 30),
     sandstoneCliffMat
   );
-  mainCliffWall.position.set(0, 24, 0);
+  mainCliffWall.position.set(0, 26, 0);
   mainCliffWall.castShadow = true;
   mainCliffWall.receiveShadow = true;
   mainCliffWall.userData = { type: 'decor' };
@@ -2018,10 +2152,10 @@ export function buildNinjaVillageAndHighway(): NinjaVillageBuildResult {
 
   // Horizontal Stratified Rock Ledges & Crags across the Sandstone Cliff
   for (const [lx, ly, lz, lw, lh, ld] of [
-    [0, 8, 13.5, 148, 6.5, 5.5],
-    [0, 18, 12.8, 142, 5.0, 4.2],
-    [-58, 24, 10.0, 28, 46, 16],
-    [58, 24, 10.0, 28, 46, 16],
+    [0, 8, 14.5, 236, 6.5, 5.5],
+    [0, 18, 13.8, 228, 5.0, 4.2],
+    [-98, 26, 10.5, 36, 50, 18],
+    [98, 26, 10.5, 36, 50, 18],
   ]) {
     const ledge = new THREE.Mesh(new THREE.BoxGeometry(lw, lh, ld), sandstoneStrataMat);
     ledge.position.set(lx, ly, lz);
@@ -2031,12 +2165,14 @@ export function buildNinjaVillageAndHighway(): NinjaVillageBuildResult {
     hokageMountainGroup.add(ledge);
   }
 
-  // Surrounding Valley Canyon Cliffs wrapping East & West flanks of the Village (as in the reference image!)
+  // Surrounding Valley Canyon Cliffs wrapping East & West flanks of the Expanded Village
   for (const [cx, cz, cw, ch, cd, rotY] of [
-    [-86, 28, 24, 38, 65, 0.25],
-    [-92, 82, 22, 32, 58, 0.42],
-    [84, 26, 26, 42, 68, -0.25],
-    [90, 80, 24, 36, 60, -0.38],
+    [-128, 38, 26, 42, 80, 0.16],
+    [-132, 114, 24, 36, 82, 0.24],
+    [-126, 182, 22, 30, 64, 0.34],
+    [128, 38, 26, 44, 80, -0.16],
+    [132, 114, 24, 38, 82, -0.24],
+    [126, 182, 22, 32, 64, -0.34],
   ]) {
     const flankCliff = new THREE.Mesh(new THREE.BoxGeometry(cw, ch, cd), sandstoneCliffMat);
     flankCliff.position.set(cx, ch * 0.48, cz);
@@ -2049,11 +2185,11 @@ export function buildNinjaVillageAndHighway(): NinjaVillageBuildResult {
 
   // Towering Blue-Grey Distant Alpine Mountain Peaks behind Hokage Mountain
   for (const [px, py, pz, pr, ph] of [
-    [-72, 34, -22, 30, 68],
-    [-38, 38, -26, 32, 76],
-    [0, 42, -28, 36, 84],
-    [38, 38, -25, 32, 74],
-    [74, 34, -22, 30, 66],
+    [-108, 36, -24, 34, 72],
+    [-64, 40, -28, 36, 80],
+    [0, 44, -30, 40, 88],
+    [64, 40, -27, 36, 78],
+    [108, 36, -24, 34, 70],
   ]) {
     const peak = new THREE.Mesh(new THREE.ConeGeometry(pr, ph, 7), alpinePeakMat);
     peak.position.set(px, py, pz);
@@ -2061,9 +2197,9 @@ export function buildNinjaVillageAndHighway(): NinjaVillageBuildResult {
     hokageMountainGroup.add(peak);
   }
 
-  // Cliff-Top Green Pine Trees along the crest of Hokage Mountain (y = 48m)
-  for (let tx = -60; tx <= 60; tx += 12) {
-    const topTree = createScenicTree(tx, 47.5, -2, 'pine', 1.35);
+  // Cliff-Top Green Pine Trees along the crest of Hokage Mountain (y = 51.5m)
+  for (let tx = -105; tx <= 105; tx += 15) {
+    const topTree = createScenicTree(tx, 51.5, -2, 'pine', 1.4);
     hokageMountainGroup.add(topTree);
   }
 
@@ -2076,13 +2212,13 @@ export function buildNinjaVillageAndHighway(): NinjaVillageBuildResult {
     hairStyle: 'long_parted' | 'spiky' | 'goatee_elder' | 'minato_locks' | 'tsunade' | 'kakashi_mask' | 'naruto';
     hasHeadband: boolean;
   }[] = [
-    { name: 'First Hokage (Hashirama)', x: -45, y: 31.5, hairStyle: 'long_parted', hasHeadband: true },
-    { name: 'Second Hokage (Tobirama)', x: -30, y: 32.0, hairStyle: 'spiky', hasHeadband: true },
-    { name: 'Third Hokage (Hiruzen)', x: -15, y: 31.0, hairStyle: 'goatee_elder', hasHeadband: true },
-    { name: 'Fourth Hokage (Minato)', x: 0, y: 32.2, hairStyle: 'minato_locks', hasHeadband: true },
-    { name: 'Fifth Hokage (Tsunade)', x: 15, y: 31.2, hairStyle: 'tsunade', hasHeadband: false },
-    { name: 'Sixth Hokage (Kakashi)', x: 30, y: 32.0, hairStyle: 'kakashi_mask', hasHeadband: true },
-    { name: 'Seventh Hokage (Naruto)', x: 45, y: 32.2, hairStyle: 'naruto', hasHeadband: true },
+    { name: 'First Hokage (Hashirama)', x: -45, y: 33.5, hairStyle: 'long_parted', hasHeadband: true },
+    { name: 'Second Hokage (Tobirama)', x: -30, y: 34.0, hairStyle: 'spiky', hasHeadband: true },
+    { name: 'Third Hokage (Hiruzen)', x: -15, y: 33.0, hairStyle: 'goatee_elder', hasHeadband: true },
+    { name: 'Fourth Hokage (Minato)', x: 0, y: 34.2, hairStyle: 'minato_locks', hasHeadband: true },
+    { name: 'Fifth Hokage (Tsunade)', x: 15, y: 33.2, hairStyle: 'tsunade', hasHeadband: false },
+    { name: 'Sixth Hokage (Kakashi)', x: 30, y: 34.0, hairStyle: 'kakashi_mask', hasHeadband: true },
+    { name: 'Seventh Hokage (Naruto)', x: 45, y: 34.2, hairStyle: 'naruto', hasHeadband: true },
   ];
 
   const darkCarvedCreviceMat = new THREE.MeshStandardMaterial({
@@ -2092,7 +2228,7 @@ export function buildNinjaVillageAndHighway(): NinjaVillageBuildResult {
 
   for (const face of hokagePortraits) {
     const fg = new THREE.Group();
-    fg.position.set(face.x, face.y, 13.8);
+    fg.position.set(face.x, face.y, 14.8);
 
     // Chiseled High-Relief Sandstone Head Block
     const headBlock = new THREE.Mesh(
@@ -2230,11 +2366,11 @@ export function buildNinjaVillageAndHighway(): NinjaVillageBuildResult {
   root.add(hokageMountainGroup);
 
   // ----------------------------------------------------------------------------
-  // LANDMARK 3: ADMINISTRATION DISTRICT, CRIMSON HOKAGE HQ, BLUE-DOMED CIVIC HALL & HOSPITAL
-  // (`hokage_mansion` at 0, 0, -396, plus the Blue-Domed Administration Building & Hospital from the reference image!)
+  // LANDMARK 3: HOKAGE ADMINISTRATION HQ (`hokage_mansion` at 0, 0, -462),
+  // BLUE-DOMED CIVIC HALL (-24, 0, -418) & KONOHA GENERAL HOSPITAL (+26, 0, -418)
   // ----------------------------------------------------------------------------
   const hokageMansionGroup = new THREE.Group();
-  hokageMansionGroup.position.set(0, 0, -396);
+  hokageMansionGroup.position.set(0, 0, -462);
 
   // Central Iconic Crimson Cylindrical Fortress Drum
   const mansionDrum = new THREE.Mesh(
@@ -2284,9 +2420,12 @@ export function buildNinjaVillageAndHighway(): NinjaVillageBuildResult {
   fireEmblem.position.set(0, 10.2, 10.8);
   hokageMansionGroup.add(fireEmblem);
 
-  // Blue-Domed Classical Administration Building (visible right below Hokage Mountain in the reference image!)
+  registerPickable('hokage_mansion', hokageMansionGroup);
+  root.add(hokageMansionGroup);
+
+  // Blue-Domed Classical Administration Building (Dedicated Civic Block at -24, 0, -418)
   const blueCivicGroup = new THREE.Group();
-  blueCivicGroup.position.set(-18, 0, -16); // local to hokageMansionGroup -> (x = -18, z = -412)
+  blueCivicGroup.position.set(-24, 0, -418);
   const civicBody = new THREE.Mesh(new THREE.BoxGeometry(16.5, 11.5, 11.5), civicBlueWallMat);
   civicBody.position.y = 5.75;
   civicBody.castShadow = true;
@@ -2314,11 +2453,12 @@ export function buildNinjaVillageAndHighway(): NinjaVillageBuildResult {
   const domeSpire = new THREE.Mesh(new THREE.CylinderGeometry(0.12, 0.28, 3.6, 8), goldTrimMat);
   domeSpire.position.set(0, 20.2, 0);
   blueCivicGroup.add(domeSpire);
-  hokageMansionGroup.add(blueCivicGroup);
+  registerPickable('hokage_mansion', blueCivicGroup);
+  root.add(blueCivicGroup);
 
-  // Konoha General Hospital (Matches the "Hospital - Care for a stronger tomorrow" card in the reference image!)
+  // Konoha General Hospital (Dedicated Hospital District at +26, 0, -418, completely clear of East River!)
   const hospitalGroup = new THREE.Group();
-  hospitalGroup.position.set(20, 0, -14); // local to hokageMansionGroup -> (x = 20, z = -410)
+  hospitalGroup.position.set(26, 0, -418);
   const hospLower = new THREE.Mesh(
     new THREE.CylinderGeometry(7.2, 7.5, 9.5, 24),
     plasterWallMat
@@ -2348,17 +2488,15 @@ export function buildNinjaVillageAndHighway(): NinjaVillageBuildResult {
   const crossH = new THREE.Mesh(new THREE.BoxGeometry(2.4, 0.75, 0.25), crimsonLacquerMat);
   crossH.position.set(0, 11.8, 4.2);
   hospitalGroup.add(crossH);
-  hokageMansionGroup.add(hospitalGroup);
-
-  registerPickable('hokage_mansion', hokageMansionGroup);
-  root.add(hokageMansionGroup);
+  registerPickable('hokage_mansion', hospitalGroup);
+  root.add(hospitalGroup);
 
   // ----------------------------------------------------------------------------
-  // LANDMARK 4: HIDDEN LEAF NINJA ACADEMY (`ninja_academy` at -34, 0, -384 + East-Bank Campus at 48, 0, -356)
-  // Includes the iconic Wooden Tree Swing AND the sprawling East-Bank Riverside Campus from the reference image!
+  // LANDMARK 4: HIDDEN LEAF NINJA ACADEMY (`ninja_academy` at -62, 0, -420 + East-Bank Campus at 98, 0, -418)
+  // Preserves Naruto's iconic Animated Tree & Wooden Swing inside the Academy Courtyard!
   // ----------------------------------------------------------------------------
   const academyGroup = new THREE.Group();
-  academyGroup.position.set(-34, 0, -384);
+  academyGroup.position.set(-62, 0, -420);
 
   const academyMain = new THREE.Mesh(new THREE.BoxGeometry(16, 8.5, 11), warmCreamWallMat);
   academyMain.position.y = 4.25;
@@ -2409,12 +2547,12 @@ export function buildNinjaVillageAndHighway(): NinjaVillageBuildResult {
   registerPickable('ninja_academy', academyGroup);
   root.add(academyGroup);
 
-  // East-Bank Riverside Ninja Academy Courtyard Campus (Matches "Ninja Academy" on the right bank of the river in the reference image!)
+  // East-Bank Riverside Ninja Academy Courtyard Campus at (+98, 0, -418)
   const eastAcademyCampus = new THREE.Group();
-  eastAcademyCampus.position.set(52, 0, -356);
+  eastAcademyCampus.position.set(98, 0, -418);
 
   const campusCourtyard = new THREE.Mesh(
-    new THREE.BoxGeometry(24, 0.2, 36),
+    new THREE.BoxGeometry(24, 0.2, 32),
     villageStonePavingMat
   );
   campusCourtyard.position.y = 0.05;
@@ -2423,13 +2561,13 @@ export function buildNinjaVillageAndHighway(): NinjaVillageBuildResult {
   eastAcademyCampus.add(campusCourtyard);
 
   // Riverside Long Colonnade Classroom Hall
-  const riversideWing = new THREE.Mesh(new THREE.BoxGeometry(7.5, 7.2, 32), warmCreamWallMat);
+  const riversideWing = new THREE.Mesh(new THREE.BoxGeometry(7.5, 7.2, 28), warmCreamWallMat);
   riversideWing.position.set(-7.2, 3.6, 0);
   riversideWing.castShadow = true;
   riversideWing.receiveShadow = true;
   eastAcademyCampus.add(riversideWing);
 
-  const riversideWingRoof = createPagodaRoof(9.2, 34, 2.6, greenTileRoofMat);
+  const riversideWingRoof = createPagodaRoof(9.2, 30, 2.6, greenTileRoofMat);
   riversideWingRoof.position.set(-7.2, 7.2, 0);
   eastAcademyCampus.add(riversideWingRoof);
 
@@ -2457,11 +2595,11 @@ export function buildNinjaVillageAndHighway(): NinjaVillageBuildResult {
   root.add(eastAcademyCampus);
 
   // ----------------------------------------------------------------------------
-  // LANDMARK 5: ICHIRAKU RAMEN SHOP (`ichiraku_ramen` at 24, 0, -346)
-  // + FOOD DISTRICT (RAMEN) CIRCULAR PAVILION (`x = -20, z = -328` from the reference image!)
+  // LANDMARK 5: ICHIRAKU RAMEN SHOP (`ichiraku_ramen` at 24, 0, -352)
+  // + FOOD DISTRICT (RAMEN) CIRCULAR PAVILION (`x = -22, z = -321`)
   // ----------------------------------------------------------------------------
   const ichirakuGroup = new THREE.Group();
-  ichirakuGroup.position.set(24, 0, -346);
+  ichirakuGroup.position.set(24, 0, -352);
 
   const ramenBuilding = new THREE.Mesh(new THREE.BoxGeometry(9.5, 5.4, 7.8), warmCreamWallMat);
   ramenBuilding.position.y = 2.7;
@@ -2521,10 +2659,9 @@ export function buildNinjaVillageAndHighway(): NinjaVillageBuildResult {
   registerPickable('ichiraku_ramen', ichirakuGroup);
   root.add(ichirakuGroup);
 
-  // Food District (Ramen) Circular Crimson Pavilion at (x = -20, z = -328)
-  // Matches the round red Ramen building with the giant Narutomaki swirl crest just west of the Main Gate!
+  // Food District (Ramen) Circular Crimson Pavilion at (x = -22, z = -321)
   const foodDistrictRamenGroup = new THREE.Group();
-  foodDistrictRamenGroup.position.set(-20, 0, -328);
+  foodDistrictRamenGroup.position.set(-22, 0, -321);
 
   const ramenRotunda = new THREE.Mesh(
     new THREE.CylinderGeometry(6.2, 6.6, 6.4, 24),
@@ -2574,11 +2711,11 @@ export function buildNinjaVillageAndHighway(): NinjaVillageBuildResult {
   root.add(foodDistrictRamenGroup);
 
   // ----------------------------------------------------------------------------
-  // LANDMARK 6: SHINOBI TRAINING GROUNDS #3 (`training_grounds` at -38, 0, -342 & North Field at -28, 0, -392)
-  // Matches the "Training Grounds - Discipline builds strength" reference card!
+  // LANDMARK 6: SHINOBI TRAINING GROUNDS #3 (`training_grounds` at -62, 0, -368)
+  // Spacious West Park block beside the Western Stream & Red Footbridge
   // ----------------------------------------------------------------------------
   const trainingGroup = new THREE.Group();
-  trainingGroup.position.set(-38, 0, -342);
+  trainingGroup.position.set(-62, 0, -368);
 
   const trainingRing = new THREE.Mesh(
     new THREE.CylinderGeometry(12.5, 13.0, 0.18, 32),
@@ -2588,7 +2725,7 @@ export function buildNinjaVillageAndHighway(): NinjaVillageBuildResult {
   trainingRing.receiveShadow = true;
   trainingGroup.add(trainingRing);
 
-  // Iconic Three Wooden Training Posts + Square Discipline Pillars from the reference card!
+  // Iconic Three Wooden Training Posts + Square Discipline Pillars
   for (const [lx, lz, h, isSquare] of [
     [-3.2, -2.5, 3.4, false],
     [0, -2.5, 4.0, false],
@@ -2639,10 +2776,11 @@ export function buildNinjaVillageAndHighway(): NinjaVillageBuildResult {
   root.add(trainingGroup);
 
   // ----------------------------------------------------------------------------
-  // LANDMARK 7: UCHIHA CLAN COMPOUND & QUARTER (`uchiha_clan_compound` at 42, 0, -382)
+  // LANDMARK 7: UCHIHA CLAN COMPOUND & QUARTER (`uchiha_clan_compound` at 98, 0, -462)
+  // Dedicated Northeast Walled Clan Sanctuary north of Avenue 3!
   // ----------------------------------------------------------------------------
   const uchihaGroup = new THREE.Group();
-  uchihaGroup.position.set(42, 0, -382);
+  uchihaGroup.position.set(98, 0, -462);
 
   const uchihaHall = new THREE.Mesh(new THREE.BoxGeometry(15, 7.2, 10.5), plasterWallMat);
   uchihaHall.position.y = 3.6;
@@ -2654,7 +2792,27 @@ export function buildNinjaVillageAndHighway(): NinjaVillageBuildResult {
   uchihaRoof.position.y = 7.2;
   uchihaGroup.add(uchihaRoof);
 
-  // Iconic Red & White Uchiha Fan Emblem on Front Gate Wall
+  // Traditional Uchiha Clan Compound Perimeter Walls & South Entrance Gate
+  const clanWalls: [number, number, number, number][] = [
+    [0, -12, 28, 1.1], // North rear wall
+    [-14, 0, 1.1, 24], // West wall
+    [14, 0, 1.1, 24], // East wall
+    [-9.2, 11.5, 10.6, 1.1], // South-West front wall
+    [9.2, 11.5, 10.6, 1.1], // South-East front wall
+  ];
+  for (const [wx, wz, ww, wd] of clanWalls) {
+    const cWall = new THREE.Mesh(new THREE.BoxGeometry(ww, 3.4, wd), plasterWallMat);
+    cWall.position.set(wx, 1.7, wz);
+    cWall.castShadow = true;
+    cWall.receiveShadow = true;
+    uchihaGroup.add(cWall);
+
+    const cWallCap = new THREE.Mesh(new THREE.BoxGeometry(ww + 0.3, 0.45, wd + 0.3), darkSlateRoofMat);
+    cWallCap.position.set(wx, 3.55, wz);
+    uchihaGroup.add(cWallCap);
+  }
+
+  // Iconic Red & White Uchiha Fan Emblem on Front Hall Wall
   const fanTop = new THREE.Mesh(
     new THREE.CylinderGeometry(1.5, 1.5, 0.25, 24, 1, false, 0, Math.PI),
     crimsonLacquerMat
@@ -2677,10 +2835,11 @@ export function buildNinjaVillageAndHighway(): NinjaVillageBuildResult {
   root.add(uchihaGroup);
 
   // ----------------------------------------------------------------------------
-  // LANDMARK 8: CHUNIN EXAM ARENA & PAGODA (`chunin_arena` at 38, 0, -334)
+  // LANDMARK 8: CHUNIN EXAM ARENA & PAGODA (`chunin_arena` at 98, 0, -364)
+  // Spacious Southeast East-Bank Colosseum Plaza facing Avenue 1!
   // ----------------------------------------------------------------------------
   const chuninGroup = new THREE.Group();
-  chuninGroup.position.set(38, 0, -334);
+  chuninGroup.position.set(98, 0, -364);
 
   const arenaBase = new THREE.Mesh(
     new THREE.CylinderGeometry(11.5, 12.4, 7.5, 24),
@@ -2710,22 +2869,22 @@ export function buildNinjaVillageAndHighway(): NinjaVillageBuildResult {
   root.add(chuninGroup);
 
   // ============================================================================
-  // REFERENCE IMAGE DISTRICTS:
-  //   1) MARKET BAZAAR (SE of Central Village: x = 14..24, z = -322..-336)
-  //   2) CENTRAL VILLAGE AVENUE & SHOPPING DISTRICT (x = -14..-54, z = -320..-376)
-  //   3) RESIDENTIAL DISTRICT (NW Hillside: x = -50..-74, z = -368..-412)
+  // DISTRICTS:
+  //   1) MARKET BAZAAR SQUARE (SE Entrance Block: x = 17..33, z = -319..-325.5)
+  //   2) SHOPPING & CENTRAL VILLAGE TOWNHOUSES
+  //   3) NORTHWEST RESIDENTIAL HILLSIDE & EAST-BANK QUARTER
   // ============================================================================
   const marketGroup = new THREE.Group();
   marketGroup.name = 'KonohaMarketBazaar';
   root.add(marketGroup);
 
-  // Colorful Open-Air Market Bazaar Stalls ("Market - Trade, talk, find what you need")
+  // Colorful Open-Air Market Bazaar Stalls on Market Square (clear of Ave 1 and Gate Wall)
   const stallSpecs: [number, number, string][] = [
-    [12.5, -322, '#dc2626'],
-    [18.5, -322, '#d97706'],
-    [12.5, -330, '#2563eb'],
-    [18.5, -330, '#16a34a'],
-    [15.5, -337, '#9333ea'],
+    [17, -319, '#dc2626'],
+    [25, -319, '#d97706'],
+    [33, -319, '#2563eb'],
+    [21, -325.5, '#16a34a'],
+    [29, -325.5, '#9333ea'],
   ];
   for (const [sx, sz, canopyHex] of stallSpecs) {
     const stall = new THREE.Group();
@@ -2757,8 +2916,7 @@ export function buildNinjaVillageAndHighway(): NinjaVillageBuildResult {
     marketGroup.add(stall);
   }
 
-  // Dense Multi-Story Townhouses across Central Village, Shopping District & Residential District
-  // Matches the rich tapestry of terracotta-red, turquoise-teal, ochre-gold & slate roofs in the reference image!
+  // Spacious Multi-Story Townhouses organized cleanly along streets & districts (ZERO overlaps)
   const districtBuildings: [
     number,
     number,
@@ -2767,29 +2925,30 @@ export function buildNinjaVillageAndHighway(): NinjaVillageBuildResult {
     string,
     'green' | 'red' | 'slate' | 'teal' | 'ochre'
   ][] = [
-    // Central Village Avenue Shopfronts
-    [-14.5, -318, 7.8, 7.2, '#fef3c7', 'red'],
-    [14.5, -315, 7.8, 7.0, '#f8fafc', 'teal'],
-    [-15.0, -344, 8.4, 8.6, '#ffedd5', 'ochre'],
-    [15.0, -366, 8.2, 8.4, '#fef3c7', 'red'],
-    [-16.5, -372, 8.2, 8.0, '#f1f5f9', 'teal'],
-    [16.5, -375, 8.0, 7.8, '#fef3c7', 'green'],
-    // Shopping District (West of Food District & Central Village)
-    [-34, -322, 8.5, 6.8, '#fef3c7', 'red'],
-    [-46, -326, 8.0, 6.5, '#ffedd5', 'ochre'],
-    [-52, -342, 8.6, 7.4, '#f8fafc', 'teal'],
-    [-52, -358, 9.0, 7.8, '#fef3c7', 'red'],
-    [-38, -366, 8.2, 7.2, '#e0f2fe', 'slate'],
-    // Residential District (Northwest Hillside Homes with Terracotta & Green Roofs)
-    [-54, -376, 7.6, 5.8, '#fef3c7', 'red'],
-    [-66, -372, 7.2, 5.4, '#f8fafc', 'red'],
-    [-56, -392, 7.8, 6.2, '#ffedd5', 'green'],
-    [-68, -388, 7.4, 5.6, '#fef3c7', 'red'],
-    [-48, -404, 8.0, 6.4, '#f8fafc', 'teal'],
-    [-62, -406, 7.5, 5.8, '#fef3c7', 'red'],
-    // East & North-East Village Homes near Uchiha Quarter
-    [44, -402, 8.2, 6.6, '#f8fafc', 'slate'],
-    [56, -394, 7.8, 6.0, '#fef3c7', 'red'],
+    // South Entrance Shopping Block (North of Gate Wall, South of Ave 1)
+    [-56, -320, 8.2, 6.6, '#fef3c7', 'red'],
+    [-70, -320, 8.0, 6.4, '#f8fafc', 'teal'],
+    [-96, -320, 8.4, 6.8, '#ffedd5', 'ochre'],
+    [88, -320, 8.2, 6.6, '#fef3c7', 'red'],
+    [102, -320, 8.0, 6.4, '#f8fafc', 'teal'],
+    // Central Village & Shopping Quarter (Between Ave 1 & Ave 2)
+    [-24, -376, 8.4, 8.2, '#f1f5f9', 'teal'],
+    [25, -376, 8.2, 8.0, '#fef3c7', 'red'],
+    [38, -376, 8.0, 7.6, '#f8fafc', 'green'],
+    // Far-West Shopping Street Homes (West of Far-West Lane x = -82)
+    [-98, -350, 8.2, 7.2, '#fef3c7', 'red'],
+    [-98, -364, 8.2, 7.6, '#ffedd5', 'ochre'],
+    [-98, -378, 7.6, 6.8, '#e0f2fe', 'slate'],
+    // Mid-North West Residential Homes (Between Ave 2 & Ave 3)
+    [-98, -412, 8.2, 6.6, '#fef3c7', 'red'],
+    [-98, -428, 8.0, 6.2, '#f8fafc', 'teal'],
+    // Northwest Residential Hillside (North of Ave 3)
+    [-56, -462, 8.2, 6.4, '#fef3c7', 'red'],
+    [-70, -462, 7.8, 6.0, '#ffedd5', 'green'],
+    [-96, -462, 8.2, 6.4, '#fef3c7', 'red'],
+    // North Administration-Adjacent Residences (East of Hokage East Path x = 20, West of River)
+    [28, -462, 8.0, 6.6, '#f8fafc', 'slate'],
+    [41, -462, 7.8, 6.0, '#fef3c7', 'red'],
   ];
 
   for (const [tx, tz, w, h, wallHex, rStyle] of districtBuildings) {
@@ -2805,7 +2964,6 @@ export function buildNinjaVillageAndHighway(): NinjaVillageBuildResult {
     bMesh.userData = { type: 'decor' };
     th.add(bMesh);
 
-    // Warm Glowing Night Windows on upper & lower floors ("Village at Night - Even the night has a story")
     const winMesh = new THREE.Mesh(
       new THREE.BoxGeometry(w * 0.68, 1.15, w * 0.88),
       nightWindowMat
@@ -2829,7 +2987,6 @@ export function buildNinjaVillageAndHighway(): NinjaVillageBuildResult {
     rMesh.traverse((c) => {
       if ((c as THREE.Mesh).isMesh) c.userData = { type: 'decor' };
     });
-    // Kishimoto-style rooftop galvanized water tanks & stovepipe chimneys on select townhouses
     if (Math.abs(tx) > 20) {
       const tank = new THREE.Mesh(
         new THREE.CylinderGeometry(0.85, 0.85, 1.6, 12),
@@ -2851,77 +3008,91 @@ export function buildNinjaVillageAndHighway(): NinjaVillageBuildResult {
     root.add(th);
   }
 
-  // Kishimoto's Signature Konoha Infrastructure: Wooden Utility Poles & Overhead Power Lines
+  // Konoha Infrastructure: Utility Poles placed cleanly on outer sidewalk verges
   const poleGroup = new THREE.Group();
   poleGroup.name = 'KonohaUtilityInfrastructure';
-  const poleCoords: [number, number][] = [
-    [-6.8, -316],
-    [6.8, -328],
-    [-6.8, -344],
-    [6.8, -360],
-    [-6.8, -376],
-    [6.8, -390],
-    [-24, -342],
-    [-42, -342],
+  const poleLines: [number, number][][] = [
+    // Line 1: Grand Central Avenue West Verge (skipping intersections)
+    [
+      [-7.6, -316],
+      [-7.6, -328],
+      [-7.6, -346],
+      [-7.6, -380],
+      [-7.6, -404],
+      [-7.6, -430],
+      [-7.6, -456],
+    ],
+    // Line 2: West Connector Street East Verge
+    [
+      [-36.5, -346],
+      [-36.5, -380],
+      [-36.5, -404],
+      [-36.5, -432],
+    ],
+    // Line 3: East-Bank Riverside Avenue West Verge
+    [
+      [68.6, -346],
+      [68.6, -380],
+      [68.6, -404],
+      [68.6, -432],
+    ],
   ];
-  for (const [px, pz] of poleCoords) {
-    const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.2, 0.26, 11, 8), darkTimberMat);
-    pole.position.set(px, 5.5, pz);
-    pole.castShadow = true;
-    poleGroup.add(pole);
 
-    // Crossarms & Ceramic Insulators
-    for (const [cy, armLen] of [
-      [9.8, 3.2],
-      [10.6, 2.2],
-    ] as [number, number][]) {
-      const arm = new THREE.Mesh(new THREE.BoxGeometry(armLen, 0.18, 0.22), darkTimberMat);
-      arm.position.set(px, cy, pz);
-      poleGroup.add(arm);
+  const cableMat = new THREE.MeshBasicMaterial({ color: '#0f172a' });
+  for (const line of poleLines) {
+    for (let i = 0; i < line.length; i++) {
+      const [px, pz] = line[i];
+      const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.2, 0.26, 11, 8), darkTimberMat);
+      pole.position.set(px, 5.5, pz);
+      pole.castShadow = true;
+      poleGroup.add(pole);
 
-      for (const side of [-1, 1]) {
-        const ins = new THREE.Mesh(
-          new THREE.CylinderGeometry(0.08, 0.1, 0.26, 6),
-          new THREE.MeshStandardMaterial({ color: '#f1f5f9', roughness: 0.3 })
+      for (const [cy, armLen] of [
+        [9.8, 2.8],
+        [10.6, 2.0],
+      ] as [number, number][]) {
+        const arm = new THREE.Mesh(new THREE.BoxGeometry(armLen, 0.18, 0.22), darkTimberMat);
+        arm.position.set(px, cy, pz);
+        poleGroup.add(arm);
+
+        for (const side of [-1, 1]) {
+          const ins = new THREE.Mesh(
+            new THREE.CylinderGeometry(0.08, 0.1, 0.26, 6),
+            new THREE.MeshStandardMaterial({ color: '#f1f5f9', roughness: 0.3 })
+          );
+          ins.position.set(px + side * (armLen * 0.45), cy + 0.18, pz);
+          poleGroup.add(ins);
+        }
+      }
+
+      if (Math.abs(pz) % 24 < 14) {
+        const trans = new THREE.Mesh(
+          new THREE.CylinderGeometry(0.38, 0.38, 1.1, 10),
+          new THREE.MeshStandardMaterial({ color: '#475569', roughness: 0.5, metalness: 0.4 })
         );
-        ins.position.set(px + side * (armLen * 0.45), cy + 0.18, pz);
-        poleGroup.add(ins);
+        trans.position.set(px + 0.45, 8.8, pz);
+        trans.castShadow = true;
+        poleGroup.add(trans);
+      }
+
+      if (i < line.length - 1) {
+        const [p2x, p2z] = line[i + 1];
+        const dx = p2x - px;
+        const dz = p2z - pz;
+        const dist = Math.hypot(dx, dz);
+        const cable = new THREE.Mesh(new THREE.CylinderGeometry(0.02, 0.02, dist, 4), cableMat);
+        cable.position.set((px + p2x) * 0.5, 10.3, (pz + p2z) * 0.5);
+        cable.rotation.z = Math.PI / 2;
+        cable.rotation.y = Math.atan2(dx, dz) + Math.PI / 2;
+        poleGroup.add(cable);
       }
     }
-
-    // Cylindrical Galvanized Transformer Drum on every other pole
-    if (Math.abs(pz) % 24 < 14) {
-      const trans = new THREE.Mesh(
-        new THREE.CylinderGeometry(0.38, 0.38, 1.1, 10),
-        new THREE.MeshStandardMaterial({ color: '#475569', roughness: 0.5, metalness: 0.4 })
-      );
-      trans.position.set(px + 0.45, 8.8, pz);
-      trans.castShadow = true;
-      poleGroup.add(trans);
-    }
-  }
-
-  // Suspended Overhead Power Cables crisscrossing between utility poles
-  const cableMat = new THREE.MeshBasicMaterial({ color: '#0f172a' });
-  for (let i = 0; i < poleCoords.length - 1; i++) {
-    const [p1x, p1z] = poleCoords[i];
-    const [p2x, p2z] = poleCoords[i + 1];
-    const dx = p2x - p1x;
-    const dz = p2z - p1z;
-    const dist = Math.hypot(dx, dz);
-    const midX = (p1x + p2x) * 0.5;
-    const midZ = (p1z + p2z) * 0.5;
-    const cable = new THREE.Mesh(new THREE.CylinderGeometry(0.02, 0.02, dist, 4), cableMat);
-    cable.position.set(midX, 10.3, midZ);
-    cable.rotation.z = Math.PI / 2;
-    cable.rotation.y = Math.atan2(dx, dz) + Math.PI / 2;
-    poleGroup.add(cable);
   }
   root.add(poleGroup);
 
-  // LANDMARK: YAMANAKA FLOWERS (山中花店) at (x = -15.5, z = -332)
+  // LANDMARK: YAMANAKA FLOWERS (山中花店) at (x = -24, z = -352) facing South onto Ave 1
   const yamanakaGroup = new THREE.Group();
-  yamanakaGroup.position.set(-15.5, 0, -332);
+  yamanakaGroup.position.set(-24, 0, -352);
   const shopBase = new THREE.Mesh(new THREE.BoxGeometry(8.2, 5.2, 6.8), warmCreamWallMat);
   shopBase.position.y = 2.6;
   shopBase.castShadow = true;
@@ -2932,7 +3103,6 @@ export function buildNinjaVillageAndHighway(): NinjaVillageBuildResult {
   shopRoof.position.y = 5.2;
   yamanakaGroup.add(shopRoof);
 
-  // Soft Pink & White Striped Sun Awning
   const flowerAwning = new THREE.Mesh(
     new THREE.BoxGeometry(7.6, 0.16, 2.2),
     new THREE.MeshStandardMaterial({ color: '#f472b6', roughness: 0.6 })
@@ -2941,7 +3111,6 @@ export function buildNinjaVillageAndHighway(): NinjaVillageBuildResult {
   flowerAwning.rotation.x = 0.15;
   yamanakaGroup.add(flowerAwning);
 
-  // Outdoor Wooden Tiered Flower Displays & Planter Tubs
   for (const [fx, fz] of [
     [-2.4, 4.4],
     [0, 4.4],
@@ -2954,7 +3123,6 @@ export function buildNinjaVillageAndHighway(): NinjaVillageBuildResult {
     planter.castShadow = true;
     yamanakaGroup.add(planter);
 
-    // Colorful Shinobi Botanicals & Sakura Bonsai
     const flowerPuff = new THREE.Mesh(
       new THREE.SphereGeometry(0.48, 8, 8),
       new THREE.MeshStandardMaterial({
@@ -2966,7 +3134,6 @@ export function buildNinjaVillageAndHighway(): NinjaVillageBuildResult {
     yamanakaGroup.add(flowerPuff);
   }
 
-  // Wooden Signboard "山中花店 · YAMANAKA FLOWERS"
   const flowerSignTex = createYamanakaFlowerSignTexture();
   const flowerSignMesh = new THREE.Mesh(
     new THREE.BoxGeometry(5.4, 1.4, 0.14),
@@ -2976,9 +3143,9 @@ export function buildNinjaVillageAndHighway(): NinjaVillageBuildResult {
   yamanakaGroup.add(flowerSignMesh);
   root.add(yamanakaGroup);
 
-  // LANDMARK: AMAGURIAMA DANGO TEA HOUSE (甘栗甘) at (x = 11.5, z = -344)
+  // LANDMARK: AMAGURIAMA DANGO TEA HOUSE (甘栗甘) at (x = 38, z = -352) facing South onto Ave 1
   const dangoGroup = new THREE.Group();
-  dangoGroup.position.set(11.5, 0, -344);
+  dangoGroup.position.set(38, 0, -352);
   const dangoShop = new THREE.Mesh(new THREE.BoxGeometry(7.8, 4.8, 6.2), plasterWallMat);
   dangoShop.position.y = 2.4;
   dangoShop.castShadow = true;
@@ -2989,13 +3156,11 @@ export function buildNinjaVillageAndHighway(): NinjaVillageBuildResult {
   dangoRoof.position.y = 4.8;
   dangoGroup.add(dangoRoof);
 
-  // Traditional Red Tea Benches (Mousen) & Japanese Red Parasol (Nodategasa)
   const teaBench = new THREE.Mesh(new THREE.BoxGeometry(3.6, 0.55, 1.2), crimsonLacquerMat);
   teaBench.position.set(0, 0.28, 4.2);
   teaBench.castShadow = true;
   dangoGroup.add(teaBench);
 
-  // Traditional Red Japanese Parasol
   const parasolPole = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.08, 3.2, 8), darkTimberMat);
   parasolPole.position.set(1.4, 1.6, 4.2);
   parasolPole.castShadow = true;
@@ -3006,7 +3171,6 @@ export function buildNinjaVillageAndHighway(): NinjaVillageBuildResult {
   parasolCap.castShadow = true;
   dangoGroup.add(parasolCap);
 
-  // Plate with 3-Color Dango Skewers (Pink, White, Green)
   const plate = new THREE.Mesh(new THREE.CylinderGeometry(0.35, 0.3, 0.06, 12), warmWoodMat);
   plate.position.set(-0.6, 0.6, 4.2);
   dangoGroup.add(plate);
@@ -3024,7 +3188,6 @@ export function buildNinjaVillageAndHighway(): NinjaVillageBuildResult {
     dangoGroup.add(dangoBall);
   }
 
-  // Confectionery Signboard "甘栗甘 · MITARASHI DANGO"
   const dangoSignTex = createDangoSignTexture();
   const dangoSignMesh = new THREE.Mesh(
     new THREE.BoxGeometry(4.8, 1.3, 0.14),
@@ -3034,31 +3197,54 @@ export function buildNinjaVillageAndHighway(): NinjaVillageBuildResult {
   dangoGroup.add(dangoSignMesh);
   root.add(dangoGroup);
 
-  // Village Street Stone Lanterns, Red Festival Lanterns & Lush Green Trees
-  for (let lz = -316; lz >= -388; lz -= 12) {
-    root.add(createStoneLantern(-7.2, 0, lz, 1.0));
-    root.add(createStoneLantern(7.2, 0, lz, 1.0));
-    root.add(createScenicTree(-11.2, 0, lz - 4, 'sakura', 1.05));
-    root.add(createScenicTree(11.2, 0, lz - 4, 'sakura', 1.05));
+  // Village Street Stone Lanterns (cleanly on avenue outer edges, never inside roadways or intersections)
+  for (const lz of [-318, -326, -347, -381, -403, -431, -455]) {
+    root.add(createStoneLantern(-7.6, 0, lz, 1.0));
+    root.add(createStoneLantern(7.6, 0, lz, 1.0));
+  }
+  for (const hx of [-46, -30, -14, 14, 30]) {
+    root.add(createStoneLantern(hx, 0, -479.5, 1.05));
   }
 
-  // Outer Forest Perimeter wrapping the South Gate, East River Gorge & West Residential Hills
-  for (let z = -302; z >= -428; z -= 11) {
-    root.add(createScenicTree(-74, 0, z, 'giant_shinobi', 1.3));
-    root.add(createScenicTree(72, 0, z, 'giant_shinobi', 1.3));
-    root.add(createScenicTree(-64, 0, z - 5, 'pine', 1.35));
-    root.add(createScenicTree(62, 0, z - 5, 'pine', 1.35));
+  // Dedicated Pocket Park & Promenade Sakura Trees (completely clear of roads, bridges & structures)
+  for (const [sx, sz, ss] of [
+    [-12.5, -318, 1.05],
+    [11.5, -318, 1.05],
+    [-14.5, -380, 1.0],
+    [14.5, -380, 1.0],
+    [-51.0, -422, 1.0],
+    [-75.5, -412, 1.0],
+    [-11.5, -432, 1.05],
+    [11.5, -432, 1.05],
+    [-40.0, -482, 1.1],
+    [-18.0, -482, 1.1],
+    [18.0, -482, 1.1],
+    [36.0, -482, 1.1],
+    [83.5, -382, 1.05],
+    [83.5, -432, 1.05],
+  ] as [number, number, number][]) {
+    root.add(createScenicTree(sx, 0, sz, 'sakura', ss));
   }
-  // Dense Outer Forest flanking the Main Gate Entrance (as shown in the reference image!)
+
+  // Outer Valley Forest Perimeter wrapping East & West Canyon Walls (far outside districts)
+  for (let z = -302; z >= -488; z -= 14) {
+    root.add(createScenicTree(-114, 0, z, 'giant_shinobi', 1.3));
+    root.add(createScenicTree(116, 0, z, 'giant_shinobi', 1.3));
+    root.add(createScenicTree(-122, 0, z - 6, 'pine', 1.35));
+    root.add(createScenicTree(124, 0, z - 6, 'pine', 1.35));
+  }
+  // Dense Outer Forest flanking the Main Gate Entrance South Wall (z = -296..-300)
   for (const [fx, fz, fs] of [
     [-22, -298, 1.35],
-    [-34, -296, 1.45],
-    [-46, -300, 1.3],
+    [-36, -296, 1.45],
+    [-52, -300, 1.35],
+    [-74, -298, 1.4],
+    [-94, -300, 1.35],
     [22, -298, 1.35],
-    [34, -296, 1.45],
-    [48, -300, 1.4],
-    [44, -314, 1.35],
-    [54, -322, 1.45],
+    [36, -296, 1.45],
+    [50, -300, 1.35],
+    [76, -298, 1.4],
+    [96, -300, 1.35],
   ]) {
     root.add(createScenicTree(fx, 0, fz, 'giant_shinobi', fs));
   }
@@ -3066,10 +3252,20 @@ export function buildNinjaVillageAndHighway(): NinjaVillageBuildResult {
   return {
     group: outerRoot,
     buildingPickMeshes,
-    updateAnimations: (elapsedTime: number, isNight: boolean) => {
+    updateAnimations: (elapsedTime: number, isNight: boolean, rainWetness = 0) => {
       lanternGlowMat.emissiveIntensity = isNight ? 2.4 : 0.95;
       redLanternGlowMat.emissiveIntensity = isNight ? 2.2 : 0.85;
       nightWindowMat.emissiveIntensity = isNight ? 1.85 : 0.25;
+
+      const w = THREE.MathUtils.clamp(rainWetness, 0, 1);
+      roadAsphaltMat.roughness = THREE.MathUtils.lerp(0.72, 0.19, w);
+      roadAsphaltMat.envMapIntensity = THREE.MathUtils.lerp(1.0, 1.75, w);
+      roadCurbMat.roughness = THREE.MathUtils.lerp(0.6, 0.24, w);
+      villageEarthRoadMat.roughness = THREE.MathUtils.lerp(0.82, 0.28, w);
+      villageEarthRoadMat.envMapIntensity = THREE.MathUtils.lerp(0.9, 1.45, w);
+      villageStonePavingMat.roughness = THREE.MathUtils.lerp(0.72, 0.22, w);
+      villageStonePavingMat.envMapIntensity = THREE.MathUtils.lerp(1.0, 1.65, w);
+
       for (const wm of animatedWatermills) {
         wm.rotation.x = elapsedTime * 0.85;
       }

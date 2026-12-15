@@ -46,6 +46,7 @@ import {
 import {
   createAsphaltTexture,
   createCliffRockTexture,
+  createCloudCanopyTexture,
   createContactAOShadowTexture,
   createFacadeTexture,
   createFoliageTexture,
@@ -53,6 +54,8 @@ import {
   createGrassTexture,
   createNeoCityGroundTexture,
   createPaverTexture,
+  createPuddleAlphaTexture,
+  createPuddleRippleNormalTexture,
   createRoofTileTexture,
   createSandTexture,
   createSkyEnvTexture,
@@ -68,6 +71,18 @@ import {
   updateHumanoidRigAppearance,
 } from '../utils/humanoidRig';
 import { buildNinjaVillageAndHighway } from '../utils/ninjaVillageBuilder';
+import {
+  buildVisionsCityCompoundsAndAccess,
+  resolveVisionsCompoundCollision,
+} from '../utils/visionsCityCompounds';
+import {
+  computeAutopilotTargetSpeed,
+  findNearestRoadProjection,
+  formatDistanceMeters,
+  GpsRoute,
+  resolveVehicleWorldCollision,
+  VehicleMarkerPose,
+} from '../utils/worldMapNavigation';
 
 export type CameraViewMode =
   | 'chase'
@@ -108,7 +123,10 @@ interface CityViewport3DProps {
   onSelectExplorer?: () => void;
   onSelectBuilding: (id: BuildingId | null) => void;
   onSelectCreatedObject?: (obj: CreatedWorldObject) => void;
-  onPlayerPositionChange: (pos: { x: number; z: number }, nearbyCharId: string | null) => void;
+  onPlayerPositionChange: (
+    pos: { x: number; z: number; rotationY?: number },
+    nearbyCharId: string | null
+  ) => void;
   onPlayerAutoTargetReached?: (targetId?: string) => void;
   onClearCameraOverride: () => void;
   playerSittingSpot?: {
@@ -138,6 +156,16 @@ interface CityViewport3DProps {
     z: number;
     locationLabel: string;
   }) => void;
+  activeGpsRoute?: GpsRoute | null;
+  isCarAutopilotActive?: boolean;
+  onCarRidingChange?: (isRiding: boolean) => void;
+  onStartCarAutopilot?: () => void;
+  onStopCarAutopilot?: (reason?: 'manual_override' | 'user_stopped' | 'arrived' | 'exited') => void;
+  onOpenWorldMap?: () => void;
+  onVehiclePositionsChange?: (vehicles: {
+    car: VehicleMarkerPose;
+    bus: VehicleMarkerPose;
+  }) => void;
 }
 
 export interface BusStopStationDef {
@@ -160,7 +188,7 @@ export const BUS_STOP_STATIONS: BusStopStationDef[] = [
   {
     id: 'stop_academy',
     code: '01',
-    waypointIdx: 5,
+    waypointIdx: 0,
     name: 'North Academy & Solaris Bus Stop',
     shortName: 'Academy & Solaris',
     zone: 'Visions City · North',
@@ -175,7 +203,7 @@ export const BUS_STOP_STATIONS: BusStopStationDef[] = [
   {
     id: 'stop_cafe',
     code: '02',
-    waypointIdx: 6,
+    waypointIdx: 1,
     name: 'Sunbeam Café & River Bus Stop',
     shortName: 'Sunbeam Café & River',
     zone: 'Visions City · West',
@@ -190,7 +218,7 @@ export const BUS_STOP_STATIONS: BusStopStationDef[] = [
   {
     id: 'stop_park',
     code: '03',
-    waypointIdx: 7,
+    waypointIdx: 2,
     name: 'Central Starlight Park & Harbor Stop',
     shortName: 'Starlight Park & Harbor',
     zone: 'Visions City · South-East',
@@ -205,7 +233,7 @@ export const BUS_STOP_STATIONS: BusStopStationDef[] = [
   {
     id: 'stop_bridge',
     code: '04',
-    waypointIdx: 10,
+    waypointIdx: 5,
     name: 'Golden Horizon Bridge Vista Stop',
     shortName: 'Horizon Bridge Vista',
     zone: 'Suspension Bridge · Mid-Span',
@@ -220,7 +248,7 @@ export const BUS_STOP_STATIONS: BusStopStationDef[] = [
   {
     id: 'stop_cyber_plaza',
     code: '05',
-    waypointIdx: 12,
+    waypointIdx: 7,
     name: 'Cyber-Horizon Grand Plaza Station',
     shortName: 'Cyber-Horizon Plaza',
     zone: 'J-Tech City · Central',
@@ -235,17 +263,77 @@ export const BUS_STOP_STATIONS: BusStopStationDef[] = [
   {
     id: 'stop_astral_loop',
     code: '06',
-    waypointIdx: 13,
+    waypointIdx: 9,
     name: 'Astral Lagoon & Bio-Dome Station',
     shortName: 'Astral Lagoon Loop',
-    zone: 'J-Tech City · East Loop',
-    x: 194.0,
-    z: 0.0,
-    shelterX: 198.2,
-    shelterZ: -3.6,
-    shelterRotY: -Math.PI / 4,
-    exitOffset: [2.4, -1.6],
+    zone: 'J-Tech City · South Plaza',
+    x: 198.0,
+    z: 8.2,
+    shelterX: 198.0,
+    shelterZ: 12.2,
+    shelterRotY: Math.PI,
+    exitOffset: [0.0, 2.6],
     accentColor: '#22d3ee',
+  },
+  {
+    id: 'stop_konoha_gate',
+    code: '07',
+    waypointIdx: 15,
+    name: 'Konoha Main Gate Arrival Terminal',
+    shortName: 'Konoha Main Gate',
+    zone: 'Konoha · South Entrance',
+    x: 0.0,
+    z: -800.0,
+    shelterX: -8.2,
+    shelterZ: -800.0,
+    shelterRotY: Math.PI / 2,
+    exitOffset: [-2.8, 0.0],
+    accentColor: '#22c55e',
+  },
+  {
+    id: 'stop_konoha_hospital',
+    code: '08',
+    waypointIdx: 18,
+    name: 'Konoha Hospital & Central Ave Stop',
+    shortName: 'Konoha Hospital',
+    zone: 'Konoha · Medical District',
+    x: 26.0,
+    z: -872.0,
+    shelterX: 26.0,
+    shelterZ: -878.2,
+    shelterRotY: 0,
+    exitOffset: [0.0, -2.8],
+    accentColor: '#ef4444',
+  },
+  {
+    id: 'stop_konoha_hokage',
+    code: '09',
+    waypointIdx: 23,
+    name: 'Hokage Plaza & Kage HQ Terminal',
+    shortName: 'Hokage Plaza HQ',
+    zone: 'Konoha · North Central',
+    x: 0.0,
+    z: -924.0,
+    shelterX: -9.2,
+    shelterZ: -919.0,
+    shelterRotY: Math.PI / 4,
+    exitOffset: [-2.6, 2.2],
+    accentColor: '#f59e0b',
+  },
+  {
+    id: 'stop_sakura_crossing',
+    code: '10',
+    waypointIdx: 30,
+    name: 'Sakura Crossing Post Town Station',
+    shortName: 'Sakura Crossing',
+    zone: 'Shinobi Expressway · Countryside',
+    x: -2.4,
+    z: -381.0,
+    shelterX: -9.8,
+    shelterZ: -381.0,
+    shelterRotY: Math.PI / 2,
+    exitOffset: [-2.8, 0.0],
+    accentColor: '#f472b6',
   },
 ];
 
@@ -288,6 +376,13 @@ export const CityViewport3D: React.FC<CityViewport3DProps> = ({
   busControlsRef,
   onBusStatusUpdate,
   onVehicleTransitEvent,
+  activeGpsRoute = null,
+  isCarAutopilotActive = false,
+  onCarRidingChange,
+  onStartCarAutopilot,
+  onStopCarAutopilot,
+  onOpenWorldMap,
+  onVehiclePositionsChange,
 }) => {
   const mountRef = useRef<HTMLDivElement | null>(null);
   const [webglLost, setWebglLost] = useState(false);
@@ -524,6 +619,12 @@ export const CityViewport3D: React.FC<CityViewport3DProps> = ({
   const cameraOverrideRef = useRef<{ x: number; z: number } | null>(cameraTargetOverride);
   cameraOverrideRef.current = cameraTargetOverride;
 
+  const activeGpsRouteRef = useRef<GpsRoute | null>(activeGpsRoute);
+  activeGpsRouteRef.current = activeGpsRoute;
+
+  const isCarAutopilotActiveRef = useRef<boolean>(isCarAutopilotActive);
+  isCarAutopilotActiveRef.current = isCarAutopilotActive;
+
   const rendererRef = useRef<THREE.WebGLRenderer | null>(null);
   const dirLightRef = useRef<THREE.DirectionalLight | null>(null);
 
@@ -540,6 +641,11 @@ export const CityViewport3D: React.FC<CityViewport3DProps> = ({
     onPlayerStandUp,
     onBusStatusUpdate,
     onVehicleTransitEvent,
+    onCarRidingChange,
+    onStartCarAutopilot,
+    onStopCarAutopilot,
+    onOpenWorldMap,
+    onVehiclePositionsChange,
   });
   callbacksRef.current = {
     onSelectCharacter,
@@ -554,6 +660,11 @@ export const CityViewport3D: React.FC<CityViewport3DProps> = ({
     onPlayerStandUp,
     onBusStatusUpdate,
     onVehicleTransitEvent,
+    onCarRidingChange,
+    onStartCarAutopilot,
+    onStopCarAutopilot,
+    onOpenWorldMap,
+    onVehiclePositionsChange,
   };
 
   // Dynamically apply Graphics Quality changes (Low / Medium / High) without recreating the scene
@@ -602,6 +713,97 @@ export const CityViewport3D: React.FC<CityViewport3DProps> = ({
   useEffect(() => {
     const container = mountRef.current;
     if (!container) return;
+
+    function clampToWalkableWorld(
+      rawX: number,
+      rawZ: number,
+      collisionRadius = 0.36
+    ): { x: number; z: number } {
+      if (rawZ <= -788 && rawZ >= -974 && Math.abs(rawX) <= 114) {
+        return { x: rawX, z: rawZ };
+      }
+      if (rawZ <= -35 && rawZ >= -794 && Math.abs(rawX) <= 46) {
+        return { x: rawX, z: rawZ };
+      }
+      if (Math.abs(rawX) < 2.6 && rawZ >= 55 && rawZ <= 79) {
+        return { x: rawX, z: rawZ };
+      }
+      if (rawX >= 55 && rawX <= 143 && Math.abs(rawZ) <= 5.0) {
+        return { x: rawX, z: rawZ };
+      }
+      const distCity1 = Math.hypot(rawX, rawZ);
+      if (distCity1 <= 63.5) {
+        return resolveVisionsCompoundCollision(rawX, rawZ, collisionRadius);
+      }
+      const distCity2 = Math.hypot(rawX - 198, rawZ);
+      if (distCity2 <= 58.8) {
+        return { x: rawX, z: rawZ };
+      }
+      const bridgeDx = 0 - 198;
+      const bridgeDz = -720 - (-15);
+      const bridgeLenSq = bridgeDx * bridgeDx + bridgeDz * bridgeDz;
+      let tLine = ((rawX - 198) * bridgeDx + (rawZ - (-15)) * bridgeDz) / bridgeLenSq;
+      tLine = Math.max(0, Math.min(1, tLine));
+      const projX = 198 + tLine * bridgeDx;
+      const projZ = -15 + tLine * bridgeDz;
+      if (Math.hypot(rawX - projX, rawZ - projZ) <= 5.5) {
+        return { x: rawX, z: rawZ };
+      }
+      if (rawZ < -55 && rawZ > -785) {
+        return {
+          x: THREE.MathUtils.clamp(rawX, -46, 46),
+          z: rawZ,
+        };
+      }
+      if (rawZ <= -785) {
+        return {
+          x: THREE.MathUtils.clamp(rawX, -114, 114),
+          z: THREE.MathUtils.clamp(rawZ, -974, -788),
+        };
+      }
+      if (rawX > 58 && rawX < 140 && Math.abs(rawZ) < 18) {
+        return {
+          x: rawX,
+          z: THREE.MathUtils.clamp(rawZ, -4.95, 4.95),
+        };
+      }
+      if (rawX >= 100) {
+        const ang2 = Math.atan2(rawZ, rawX - 198);
+        return {
+          x: 198 + Math.cos(ang2) * 58.8,
+          z: Math.sin(ang2) * 58.8,
+        };
+      }
+      const ang1 = Math.atan2(rawZ, rawX);
+      return resolveVisionsCompoundCollision(
+        Math.cos(ang1) * 63.5,
+        Math.sin(ang1) * 63.5,
+        collisionRadius
+      );
+    }
+
+    function getBridgeSurfaceElevation(px: number, pz: number): number {
+      if (px > 55 && px < 143 && Math.abs(pz) <= 5.6) {
+        if (px < 60) return ((px - 55) / 5) * 0.22;
+        if (px > 138) return ((143 - px) / 5) * 0.22;
+        return 0.22;
+      }
+      if (pz < -15 && pz > -720 && px > -6 && px < 204) {
+        const bdx = -198;
+        const bdz = -705;
+        const lenSq = bdx * bdx + bdz * bdz;
+        const t = ((px - 198) * bdx + (pz + 15) * bdz) / lenSq;
+        if (t >= 0 && t <= 1) {
+          const projX = 198 + t * bdx;
+          const projZ = -15 + t * bdz;
+          if (Math.hypot(px - projX, pz - projZ) <= 4.2) {
+            const ramp = Math.min(1, t / 0.025, (1 - t) / 0.025);
+            return ramp * 0.54;
+          }
+        }
+      }
+      return 0;
+    }
 
     // 1. Scene, Camera, Renderer
     const scene = new THREE.Scene();
@@ -735,47 +937,111 @@ export const CityViewport3D: React.FC<CityViewport3DProps> = ({
     const celestialOrbMat = new THREE.MeshBasicMaterial({
       color: '#fef08a',
       fog: false,
+      transparent: true,
+      opacity: 1.0,
     });
     const celestialOrb = new THREE.Mesh(new THREE.SphereGeometry(3.6, 20, 20), celestialOrbMat);
     scene.add(celestialOrb);
 
-    // Drifting Volumetric 3D Cloud Clusters across the larger island sky
+    // High-Altitude Overcast / Storm Cloud Canopy Layer (visible during Cloudy & Rainy across the entire world)
+    const cloudCanopyTex = createCloudCanopyTexture();
+    const cloudCanopyMat = new THREE.MeshBasicMaterial({
+      map: cloudCanopyTex,
+      color: '#cbd5e1',
+      transparent: true,
+      opacity: 0,
+      depthWrite: false,
+      side: THREE.DoubleSide,
+      fog: true,
+    });
+    const cloudCanopyMesh = new THREE.Mesh(
+      new THREE.PlaneGeometry(360, 360),
+      cloudCanopyMat
+    );
+    cloudCanopyMesh.rotation.x = Math.PI / 2;
+    cloudCanopyMesh.position.set(0, 44, 0);
+    cloudCanopyMesh.visible = false;
+    scene.add(cloudCanopyMesh);
+
+    // Drifting Volumetric 3D Cloud Clusters (World-wrapping around camera focus across all 3 cities)
     const cloudsGroup = new THREE.Group();
     scene.add(cloudsGroup);
     const cloudMat = new THREE.MeshStandardMaterial({
       color: '#ffffff',
-      roughness: 0.95,
+      roughness: 0.96,
       metalness: 0,
       transparent: true,
-      opacity: 0.88,
+      opacity: 0.72,
+      depthWrite: false,
     });
-    const cloudCoords: [number, number, number, number][] = [
-      [-45, 30, -52, 1.5],
-      [38, 32, -44, 1.3],
-      [-28, 31, 46, 1.25],
-      [48, 29, 32, 1.45],
-      [0, 34, -62, 1.6],
-      [-56, 28, 12, 1.35],
-      [58, 30, -8, 1.4],
-      [14, 33, 58, 1.3],
+    const cloudExtraMat = new THREE.MeshStandardMaterial({
+      color: '#cbd5e1',
+      roughness: 0.96,
+      metalness: 0,
+      transparent: true,
+      opacity: 0,
+      depthWrite: false,
+    });
+    const sharedCloudPuffGeo = new THREE.SphereGeometry(1, 10, 8);
+    const cloudCoords: [number, number, number, number, boolean][] = [
+      [-55, 31, -58, 1.5, false],
+      [42, 33, -46, 1.35, false],
+      [-34, 32, 48, 1.3, false],
+      [52, 30, 36, 1.45, false],
+      [0, 35, -68, 1.65, false],
+      [-64, 29, 14, 1.4, false],
+      [66, 31, -10, 1.4, false],
+      [18, 34, 62, 1.35, false],
+      // Extra overcast & storm cloud clusters that swell in during Cloudy / Rainy
+      [-18, 29, -22, 1.7, true],
+      [24, 28, 18, 1.65, true],
+      [-48, 30, -18, 1.75, true],
+      [44, 29, -16, 1.6, true],
+      [-12, 31, 32, 1.75, true],
+      [14, 30, -40, 1.65, true],
+      [-74, 32, -46, 1.6, true],
+      [74, 32, 52, 1.6, true],
     ];
-    cloudCoords.forEach(([cx, cy, cz, cScale]) => {
+    const cloudClusterEntries: {
+      group: THREE.Group;
+      baseX: number;
+      baseY: number;
+      baseZ: number;
+      baseScale: number;
+      isOvercastExtra: boolean;
+      speedFactor: number;
+    }[] = [];
+
+    cloudCoords.forEach(([cx, cy, cz, cScale, isExtra], idx) => {
       const cluster = new THREE.Group();
       cluster.position.set(cx, cy, cz);
       cluster.scale.setScalar(cScale);
       const puffs: [number, number, number, number][] = [
-        [0, 0, 0, 2.2],
-        [-1.8, -0.3, 0.4, 1.6],
-        [1.8, -0.2, -0.3, 1.7],
-        [0.6, 0.7, 0.5, 1.5],
+        [0, 0, 0, 2.3],
+        [-1.9, -0.3, 0.4, 1.65],
+        [1.9, -0.2, -0.3, 1.75],
+        [0.6, 0.72, 0.5, 1.55],
+        [-0.7, 0.45, -0.6, 1.45],
       ];
       puffs.forEach(([px, py, pz, pr]) => {
-        const puff = new THREE.Mesh(new THREE.SphereGeometry(pr, 12, 10), cloudMat);
+        const puff = new THREE.Mesh(
+          sharedCloudPuffGeo,
+          isExtra ? cloudExtraMat : cloudMat
+        );
         puff.position.set(px, py, pz);
-        puff.scale.set(1.3, 0.68, 1.0);
+        puff.scale.set(pr * 1.32, pr * 0.68, pr * 1.04);
         cluster.add(puff);
       });
       cloudsGroup.add(cluster);
+      cloudClusterEntries.push({
+        group: cluster,
+        baseX: cx,
+        baseY: cy,
+        baseZ: cz,
+        baseScale: cScale,
+        isOvercastExtra: isExtra,
+        speedFactor: 0.8 + (idx % 4) * 0.18,
+      });
     });
 
     // 4. Grounded Island Landmass, Golden Sandy Beaches & Floating Rippling Sea Water
@@ -991,10 +1257,6 @@ export const CityViewport3D: React.FC<CityViewport3DProps> = ({
       [5.6, -3.6, 1.4],
       [-5.6, 4.8, 1.4],
       [5.6, 4.8, 1.4],
-      [-14.2, -14.2, 1.8],
-      [14.2, -14.2, 1.8],
-      [-14.2, 14.2, 1.8],
-      [14.2, 14.2, 1.8],
       [-4.2, 28, 1.6],
       [4.2, 28, 1.6],
       [-4.2, 42, 1.6],
@@ -1235,13 +1497,22 @@ export const CityViewport3D: React.FC<CityViewport3DProps> = ({
     // Expanded West & East Grand Avenues
     createRoadSegment(-10.5, 0, 3.8, 64, true);
     createRoadSegment(10.5, 0, 3.8, 64, true);
-    // Expanded North & South Boulevards
-    createRoadSegment(0, -10.5, 66, 3.8, false);
-    createRoadSegment(0, 10.5, 66, 3.8, false);
+    // Expanded North & South Boulevards (bridging both rivers cleanly to the ±36m woodland trails)
+    createRoadSegment(0, -10.5, 72, 3.8, false);
+    createRoadSegment(0, 10.5, 72, 3.8, false);
+    // North Konoha Highway Connector linking North Boulevard (z = -12.4) directly to Shinobi North Expressway (z = -38.5)
+    createRoadSegment(0, -25.7, 4.6, 26.6, true);
     // South Harbor Promenade connecting Central Plaza to the Harbor Boardwalk Pier
     createRoadSegment(0, 34, 3.4, 44, true);
     // East Bay Bridge Approach Highway connecting Visions City to the Golden Horizon Suspension Bridge!
     createRoadSegment(36.5, 0, 48, 4.6, false);
+
+    // North Konoha Highway Junction Crosswalk & Stop Bar on North Boulevard (0, -13.1)
+    for (let s = -1.68; s <= 1.68; s += 0.48) {
+      const nHwyStripe = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.026, 1.3), stripeMat);
+      nHwyStripe.position.set(s, 0.097, -13.15);
+      worldGroup.add(nHwyStripe);
+    }
 
     // Scenic Forest & Coastal Exploration Stone Footpaths
     const trailMat = new THREE.MeshStandardMaterial({
@@ -1257,10 +1528,11 @@ export const CityViewport3D: React.FC<CityViewport3DProps> = ({
       trail.userData = { type: 'ground' };
       worldGroup.add(trail);
     };
-    // Forest & Coastal Exploration Trails
+    // Forest & Coastal Exploration Trails (Split Northern trail cleanly on each side of the North Konoha Highway)
     createScenicTrail(-36, 0, 2.2, 46, 0);
     createScenicTrail(36, 0, 2.2, 46, 0);
-    createScenicTrail(0, -38, 48, 2.2, 0);
+    createScenicTrail(-21, -38, 30, 2.2, 0);
+    createScenicTrail(21, -38, 30, 2.2, 0);
     createScenicTrail(0, 42, 46, 2.2, 0);
 
     // =========================================================================================
@@ -1693,18 +1965,18 @@ export const CityViewport3D: React.FC<CityViewport3DProps> = ({
       worldGroup.add(rGroup);
     };
 
-    // Western Silverbrook River (Flows from Northern Waterfall Pool z = -52 down to Southern Coastal Lagoon z = +54 along x = -25.5)
-    buildScenicRiverChannel(-25.5, -52, -12.6, 3.2);
-    buildScenicRiverChannel(-25.5, -8.4, 8.4, 3.2);
-    buildScenicRiverChannel(-25.5, 12.6, 54, 3.4);
+    // Western Silverbrook River (Flows cleanly west of Solaris House & Sunbeam Café compounds along x = -30.8)
+    buildScenicRiverChannel(-30.8, -52, -12.6, 3.2);
+    buildScenicRiverChannel(-30.8, -8.4, 8.4, 3.2);
+    buildScenicRiverChannel(-30.8, 12.6, 54, 3.4);
 
-    // Eastern Sakura Creek (Flows through East Blossom Meadows along x = 25.5, clear of Bridge Highway at z = 0)
-    buildScenicRiverChannel(25.5, -50, -12.6, 2.9);
-    buildScenicRiverChannel(25.5, 12.6, 52, 3.1);
+    // Eastern Sakura Creek (Flows cleanly east of East Blossom Cottage, Academy & Hearth Villa along x = 30.8)
+    buildScenicRiverChannel(30.8, -50, -12.6, 2.9);
+    buildScenicRiverChannel(30.8, 12.6, 52, 3.1);
 
-    // Northern Alpine Waterfall & Spring Lagoon Headwaters (at x = -25.5, z = -53.5)
+    // Northern Alpine Waterfall & Spring Lagoon Headwaters (at x = -30.8, z = -53.5)
     const waterfallGroup = new THREE.Group();
-    waterfallGroup.position.set(-25.5, 0, -53.5);
+    waterfallGroup.position.set(-30.8, 0, -53.5);
     const cliffMass = new THREE.Mesh(
       new THREE.CylinderGeometry(3.2, 4.6, 4.8, 16),
       bedrockMat
@@ -1795,12 +2067,12 @@ export const CityViewport3D: React.FC<CityViewport3DProps> = ({
     };
 
     // Bridges where North & South Boulevards and Woodland Trails cross Silverbrook River & Sakura Creek
-    buildStoneRiverBridge(-25.5, -10.5, 4.8, 4.2);
-    buildStoneRiverBridge(-25.5, 10.5, 4.8, 4.2);
-    buildStoneRiverBridge(-25.5, -38, 4.4, 2.8);
-    buildStoneRiverBridge(-25.5, 42, 4.4, 2.8);
-    buildStoneRiverBridge(25.5, -10.5, 4.8, 4.2);
-    buildStoneRiverBridge(25.5, 10.5, 4.8, 4.2);
+    buildStoneRiverBridge(-30.8, -10.5, 4.8, 4.2);
+    buildStoneRiverBridge(-30.8, 10.5, 4.8, 4.2);
+    buildStoneRiverBridge(-30.8, -38, 4.4, 2.8);
+    buildStoneRiverBridge(-30.8, 42, 4.4, 2.8);
+    buildStoneRiverBridge(30.8, -10.5, 4.8, 4.2);
+    buildStoneRiverBridge(30.8, 10.5, 4.8, 4.2);
 
     // 6. Central Starlight Park (Cobblestone Plaza, Tiered Architectural Fountain, Benches)
     const plazaGeo = new THREE.CylinderGeometry(7.5, 7.5, 0.12, 36);
@@ -2802,9 +3074,9 @@ export const CityViewport3D: React.FC<CityViewport3DProps> = ({
         }
       }
 
-      // Private Yard Garden Fence, Manicured Hedges & Cobblestone Walkway for Residences
-      if (b.category === 'residence') {
-        const hedgeMat = new THREE.MeshStandardMaterial({ color: '#15803d', roughness: 0.85 });
+      // Private Yard Garden Fence, Manicured Hedges & Cobblestone Walkway for Residences (City 2 uses default; City 1 uses bespoke compounds)
+      const hedgeMat = new THREE.MeshStandardMaterial({ color: '#15803d', roughness: 0.85 });
+      if (b.category === 'residence' && b.cityId !== 'city1') {
         for (const sideX of [-1, 1]) {
           const hedge = new THREE.Mesh(
             new THREE.BoxGeometry(1.8, 0.68, 0.62),
@@ -2832,6 +3104,22 @@ export const CityViewport3D: React.FC<CityViewport3DProps> = ({
         }
 
         // Climbing Botanical Ivy & Rose Trellis on Side Facade
+        const trellisMat = new THREE.MeshStandardMaterial({ color: '#5c3a21', roughness: 0.75 });
+        const trellisFrame = new THREE.Mesh(
+          new THREE.BoxGeometry(0.06, 2.6, 1.4),
+          trellisMat
+        );
+        trellisFrame.position.set(w / 2 + 0.04, 1.55, 0);
+        group.add(trellisFrame);
+
+        const ivyFoliage = new THREE.Mesh(
+          new THREE.BoxGeometry(0.14, 2.2, 1.15),
+          hedgeMat
+        );
+        ivyFoliage.position.set(w / 2 + 0.08, 1.5, 0);
+        group.add(ivyFoliage);
+      } else if (b.cityId === 'city1' && b.category === 'residence') {
+        // Keep the decorative botanical ivy trellis on the side facade for City 1 residences
         const trellisMat = new THREE.MeshStandardMaterial({ color: '#5c3a21', roughness: 0.75 });
         const trellisFrame = new THREE.Mesh(
           new THREE.BoxGeometry(0.06, 2.6, 1.4),
@@ -2892,19 +3180,21 @@ export const CityViewport3D: React.FC<CityViewport3DProps> = ({
         roofGroup.add(julietRail);
       }
 
-      // Stepping-Stone Garden Walkway leading from the Porch to the Avenue
-      for (let p = 1; p <= 5; p++) {
-        const stone = new THREE.Mesh(
-          new THREE.CylinderGeometry(0.52, 0.55, 0.06, 12),
-          new THREE.MeshStandardMaterial({ color: '#cbd5e1', roughness: 0.75 })
-        );
-        stone.position.set(
-          p % 2 === 0 ? 0.16 : -0.16,
-          0.04,
-          doorZ + faceSign * (1.85 + p * 0.95)
-        );
-        stone.receiveShadow = true;
-        group.add(stone);
+      // Stepping-Stone Garden Walkway for City 2 (City 1 properties have bespoke paved walkways & driveways)
+      if (b.cityId !== 'city1') {
+        for (let p = 1; p <= 5; p++) {
+          const stone = new THREE.Mesh(
+            new THREE.CylinderGeometry(0.52, 0.55, 0.06, 12),
+            new THREE.MeshStandardMaterial({ color: '#cbd5e1', roughness: 0.75 })
+          );
+          stone.position.set(
+            p % 2 === 0 ? 0.16 : -0.16,
+            0.04,
+            doorZ + faceSign * (1.85 + p * 0.95)
+          );
+          stone.receiveShadow = true;
+          group.add(stone);
+        }
       }
 
       // Landmark-Specific Architectural Additions
@@ -2967,33 +3257,6 @@ export const CityViewport3D: React.FC<CityViewport3DProps> = ({
         );
         cup.position.set(0, h + 2.85, 0);
         roofGroup.add(cup);
-
-        const patioOffsets = [
-          [5.4, -3.4],
-          [5.4, 0.8],
-          [5.4, 4.2],
-        ];
-        patioOffsets.forEach(([px, pz]) => {
-          const table = new THREE.Mesh(
-            new THREE.CylinderGeometry(0.98, 0.98, 0.08, 18),
-            new THREE.MeshStandardMaterial({ color: '#fffbeb', roughness: 0.4 })
-          );
-          table.position.set(px, 0.78, pz);
-          table.castShadow = true;
-          group.add(table);
-
-          const ped = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.22, 0.76, 10), ironMat);
-          ped.position.set(px, 0.38, pz);
-          group.add(ped);
-
-          const umbrella = new THREE.Mesh(
-            new THREE.ConeGeometry(1.68, 0.68, 12),
-            new THREE.MeshStandardMaterial({ color: '#ea580c', roughness: 0.55 })
-          );
-          umbrella.position.set(px, 2.18, pz);
-          umbrella.castShadow = true;
-          group.add(umbrella);
-        });
       } else if (b.id === 'alie_villa') {
         // Alie's Cyber-Solar Villa: Glowing Cyan Solar Array & Quantum Dish
         const cyberSolarMat = new THREE.MeshStandardMaterial({
@@ -3392,34 +3655,34 @@ export const CityViewport3D: React.FC<CityViewport3DProps> = ({
       [7.8, 0.8, 'pine', 1.18],
       [-4.8, -7.8, 'pine', 1.15],
       [4.8, -7.8, 'pine', 1.15],
-      // Avenue & Neighborhood Shade Trees & Evergreen Pines (🎄)
-      [-15, -6, 'oak', 1.05],
-      [-15, 6, 'pine', 1.14],
+      // Avenue & Neighborhood Shade Trees & Evergreen Pines (🎄) — strictly clear of roads, compounds, rivers & Konoha highway!
+      [-19.5, -5.5, 'oak', 1.05],
+      [-17.5, 5.6, 'pine', 1.14],
       [15, -6, 'sakura', 1.05],
-      [15, 6, 'pine', 1.14],
-      [-14, -22, 'pine', 1.22],
-      [14, -22, 'pine', 1.22],
-      [-8, 22, 'pine', 1.18],
-      [8, 22, 'pine', 1.18],
-      [-16, 22, 'oak', 1.12],
-      [16, 22, 'oak', 1.12],
-      [30, 18, 'sakura', 1.12],
-      [-30, -18, 'pine', 1.24],
+      [18.5, 5.5, 'pine', 1.14],
+      [-14.8, -31.5, 'pine', 1.22],
+      [-8.0, -24.5, 'pine', 1.22],
+      [-6.8, 22, 'pine', 1.18],
+      [6.8, 22, 'pine', 1.18],
+      [-16.5, 31.5, 'oak', 1.12],
+      [16.5, 31.5, 'oak', 1.12],
+      [34.2, 18, 'sakura', 1.12],
+      [-34.2, -18, 'pine', 1.24],
       // Northern Whispering Pine & Alpine Forest Woods (🎄)
-      [-28, -36, 'pine', 1.34],
+      [-27.2, -35, 'pine', 1.34],
       [-22, -40, 'pine', 1.26],
       [-16, -34, 'oak', 1.18],
       [-8, -42, 'pine', 1.38],
-      [-3, -35, 'pine', 1.22],
-      [4, -36, 'pine', 1.25],
+      [-7.5, -31.5, 'pine', 1.22],
+      [7.5, -31.5, 'pine', 1.25],
       [9, -43, 'pine', 1.36],
-      [16, -34, 'oak', 1.15],
+      [28.0, -40.5, 'oak', 1.15],
       [22, -40, 'pine', 1.28],
-      [29, -35, 'sakura', 1.18],
+      [33.8, -35, 'sakura', 1.18],
       // Eastern Sakura & Botanical Woodland Grove
       [33, -26, 'sakura', 1.22],
       [40, -19, 'oak', 1.25],
-      [32, -11, 'sakura', 1.14],
+      [34.5, -15.5, 'sakura', 1.14],
       [41, -7.2, 'pine', 1.28],
       [33, 7.2, 'sakura', 1.18],
       [41, 11, 'oak', 1.22],
@@ -3428,7 +3691,7 @@ export const CityViewport3D: React.FC<CityViewport3DProps> = ({
       // Western Sunset Pine & Oak Forest Ridge (🎄)
       [-33, -27, 'pine', 1.28],
       [-40, -19, 'pine', 1.34],
-      [-32, -11, 'oak', 1.18],
+      [-34.5, -15.5, 'oak', 1.18],
       [-41, -3, 'pine', 1.28],
       [-33, 5, 'oak', 1.16],
       [-41, 12, 'pine', 1.32],
@@ -3445,12 +3708,19 @@ export const CityViewport3D: React.FC<CityViewport3DProps> = ({
       [6.5, 48, 'pine', 1.22],
     ];
 
-    // Add outer perimeter forest belt ring (radius 46m to 58m) leaving road, bridge & harbor channels open
+    // Add outer perimeter forest belt ring (radius 46m to 58m) leaving road, bridge, harbor & northern highway channels open
     for (let i = 0; i < 48; i++) {
       const ang = (i / 48) * Math.PI * 2;
       const deg = ((ang * 180) / Math.PI + 360) % 360;
-      // Leave South Harbor Pier promenade (deg ~ 80..100) and East Bridge Highway (deg ~ 0) open
-      if ((deg > 78 && deg < 102) || deg < 14 || deg > 346) continue;
+      // Leave South Harbor Pier (deg ~ 90), East Bridge Highway (deg ~ 0) & North Konoha Highway (deg ~ 270) open
+      if (
+        (deg > 78 && deg < 102) ||
+        deg < 14 ||
+        deg > 346 ||
+        (deg > 250 && deg < 290)
+      ) {
+        continue;
+      }
       const rad = 47 + (i % 4) * 3.1;
       const fx = Math.cos(ang) * rad;
       const fz = Math.sin(ang) * rad;
@@ -3685,9 +3955,13 @@ export const CityViewport3D: React.FC<CityViewport3DProps> = ({
       [-13.5, 12.5],
       [13.5, 12.5],
       [-13.5, -26],
-      [13.5, -26],
+      [13.4, -24.0],
       [-13.5, 26],
       [13.5, 26],
+      [-3.3, -18.5],
+      [3.3, -18.5],
+      [-3.3, -31.0],
+      [3.3, -31.0],
       [-2.8, 48],
       [2.8, 48],
     ];
@@ -3723,6 +3997,20 @@ export const CityViewport3D: React.FC<CityViewport3DProps> = ({
       lamp.add(lantern);
 
       worldGroup.add(lamp);
+    });
+
+    // 9A-1. Visions City Landscaped Property Compounds, Sunbeam Café Courtyard, Academy Campus Forecourt & Konoha Highway Apron
+    buildVisionsCityCompoundsAndAccess({
+      worldGroup,
+      pickableObjects,
+      lampBulbMats,
+      plazaTex,
+      woodDeckTex,
+      asphaltTex,
+      sidewalkTex,
+      grassTex,
+      cliffRockTex,
+      addContactShadow,
     });
 
     // =========================================================================================
@@ -4153,7 +4441,7 @@ export const CityViewport3D: React.FC<CityViewport3DProps> = ({
     const jTechKonohaBridgeGroup = new THREE.Group();
     const startX = 198, startZ = -15;
     const endX = 0, endZ = -720;
-    const directLen = Math.hypot(endX - startX, endZ - startX);
+    const directLen = Math.hypot(endX - startX, endZ - startZ);
     const directAngle = Math.atan2(endZ - startZ, endX - startX);
 
     const bridgeDeckMat = new THREE.MeshStandardMaterial({ color: '#1e293b', roughness: 0.4, metalness: 0.6 });
@@ -5341,15 +5629,16 @@ export const CityViewport3D: React.FC<CityViewport3DProps> = ({
       callbacksRef.current.onPlayerStandUp?.();
       callbacksRef.current.onClearCameraOverride();
 
-      // Sit inside the Cyber Car in PARKED state first — Car ONLY moves when user presses Move!
+      // Sit inside the Cyber Car in PARKED state first — Car ONLY moves when user presses Move or starts Autopilot!
       setIsRidingCyberCar(true);
       isRidingCyberCarRef.current = true;
+      callbacksRef.current.onCarRidingChange?.(true);
       setIsCyberCarMoving(false);
       isCyberCarMovingRef.current = false;
       AudioManager.enterVehicle('cyber_car');
       setIsVehiclePanelCollapsed(false);
       setIsTransitMenuOpen(false);
-      setCyberCarDestLabel('Seated in Cockpit (PARKED) — Press [▶️ Move Car] to Drive!');
+      setCyberCarDestLabel('Parked — Drive Manually or Start Map Autopilot');
       setCyberCarTelemetry({ speedKmh: 0, gear: 'P', trafficLightWait: false });
 
       // Trigger Gullwing Scissor Door opening animation
@@ -5380,10 +5669,14 @@ export const CityViewport3D: React.FC<CityViewport3DProps> = ({
       const sinY = Math.sin(carYaw);
 
       // Stop & Park the Cyber Car immediately when stepping out
+      if (isCarAutopilotActiveRef.current) {
+        callbacksRef.current.onStopCarAutopilot?.('exited');
+      }
       setIsCyberCarMoving(false);
       isCyberCarMovingRef.current = false;
       setIsRidingCyberCar(false);
       isRidingCyberCarRef.current = false;
+      callbacksRef.current.onCarRidingChange?.(false);
       AudioManager.exitVehicle();
       setCyberCarDestLabel('Parked — Sit Inside & Press Move to Drive');
       setCyberCarTelemetry({ speedKmh: 0, gear: 'P', trafficLightWait: false });
@@ -5435,13 +5728,16 @@ export const CityViewport3D: React.FC<CityViewport3DProps> = ({
         setCyberCarDoorsOpen(false);
         cyberCarDoorsOpenRef.current = false;
         setCyberCarDestLabel(
-          cyberCarDriveModeRef.current === 'manual'
-            ? 'Driving Enabled — Use Joystick / WASD or Pick Auto-Tour!'
-            : 'Driving Active — Cruising Across Map!'
+          isCarAutopilotActiveRef.current
+            ? 'Autopilot Active — Driving to Selected Destination'
+            : 'Driving Enabled — Use Joystick / WASD'
         );
       } else {
+        if (isCarAutopilotActiveRef.current) {
+          callbacksRef.current.onStopCarAutopilot?.('user_stopped');
+        }
         carCurrentSpeed = 0;
-        setCyberCarDestLabel('Car Stopped & Parked (Gear: P) — Press Move to Drive');
+        setCyberCarDestLabel('Car Stopped & Parked (Gear: P) — Press Drive to Move');
         setCyberCarTelemetry({ speedKmh: 0, gear: 'P', trafficLightWait: false });
       }
     };
@@ -6254,24 +6550,44 @@ export const CityViewport3D: React.FC<CityViewport3DProps> = ({
       busWheelGroups.push(wGrp);
     });
 
-    // Closed-Loop Inter-City Bus Route Waypoints (Connecting all 6 Bus Stops across Visions City, Bridge & J-Tech City!)
+    // Extended Closed-Loop Inter-City Bus Route Waypoints
+    // Continuously serves Visions City <-> Golden Horizon Bridge <-> J-Tech City <-> Express Skybridge <-> Konoha <-> Shinobi Expressway (Sakura Crossing) <-> Visions City!
     const busRouteWaypoints: [number, number][] = [
-      [182, -1.65],   // 0: Depart Cyber-Horizon Westbound
-      [140, -1.65],   // 1: East Bridge Portal
-      [99, -1.65],    // 2: Golden Horizon Bridge Mid-Span
-      [58, -1.65],    // 3: West Bridge Portal
-      [10.5, -1.65],  // 4: Gemini East Boulevard
-      [-10.5, -10.5], // 5: STOP 1 — North Academy & Solaris Bus Stop
-      [-10.5, 10.5],  // 6: STOP 2 — Sunbeam Café & River Bus Stop
-      [10.5, 10.5],   // 7: STOP 3 — Central Starlight Park & Harbor Stop
-      [10.5, 1.65],   // 8: Merge onto Eastbound Bridge Highway
-      [58, 1.65],     // 9: West Bridge Portal Eastbound
-      [99, 1.65],     // 10: Golden Horizon Bridge Eastbound
-      [140, 1.65],    // 11: East Bridge Portal Eastbound
-      [182, 1.65],    // 12: STOP 4 — Cyber-Horizon Grand Plaza Station
-      [194, 0.0],     // 13: Cyber-Horizon Plaza Turnaround Loop
+      [-10.5, -10.5], // 0:  STOP 01 — North Academy & Solaris Bus Stop (Visions City)
+      [-10.5, 10.5],  // 1:  STOP 02 — Sunbeam Café & River Bus Stop (Visions City)
+      [10.5, 10.5],   // 2:  STOP 03 — Central Starlight Park & Harbor Stop (Visions City)
+      [10.5, 1.65],   // 3:  Eastbound Bridge Highway Approach
+      [58.0, 1.65],   // 4:  West Bridge Portal Eastbound
+      [99.0, 1.65],   // 5:  STOP 04 — Golden Horizon Bridge Vista Stop
+      [140.0, 1.65],  // 6:  East Bridge Portal Eastbound
+      [182.0, 1.65],  // 7:  STOP 05 — Cyber-Horizon Grand Plaza Station (J-Tech City)
+      [188.0, 5.2],   // 8:  Cyber-Core Plaza Ring South-West
+      [198.0, 8.2],   // 9:  STOP 06 — Astral Lagoon & Bio-Dome Station (J-Tech City)
+      [209.5, 0.0],   // 10: Cyber-Core Plaza Ring East
+      [198.0, -8.2],  // 11: Cyber-Core Plaza Ring North
+      [198.0, -15.0], // 12: J-Tech–Konoha Express Skybridge South Portal
+      [99.0, -367.5], // 13: J-Tech–Konoha Express Skybridge Mid-Span
+      [0.0, -720.0],  // 14: J-Tech Bridge & Torii Expressway Junction
+      [0.0, -800.0],  // 15: STOP 07 — Konoha Main Gate Arrival Terminal
+      [0.0, -844.0],  // 16: Central Pagoda Rotunda Archway
+      [0.0, -872.0],  // 17: Grand Central & Academy Ave Junction
+      [26.0, -872.0], // 18: STOP 08 — Konoha Hospital & Central Ave Stop
+      [57.8, -872.0], // 19: Central Academy River Bridge Eastbound
+      [74.0, -872.0], // 20: East-Bank Riverside Ave Northbound
+      [74.0, -924.0], // 21: Ave 3 & East-Bank Riverside Junction
+      [55.4, -924.0], // 22: North Clan River Bridge Westbound
+      [0.0, -924.0],  // 23: STOP 09 — Hokage Plaza & Kage HQ Terminal
+      [-42.0, -924.0],// 24: North Ave & West Connector St
+      [-42.0, -872.0],// 25: Mid Academy Ave & West Connector St
+      [-42.0, -816.0],// 26: South Market Ave & West Connector St
+      [-2.4, -816.0], // 27: Southbound Merge onto Grand Central Ave
+      [-2.4, -788.0], // 28: Konoha Main Gate Southbound
+      [-2.4, -720.0], // 29: Shinobi North Expressway Southbound
+      [-2.4, -381.0], // 30: STOP 10 — Sakura Crossing Post Town Station (Countryside Hwy)
+      [-2.4, -168.0], // 31: Shinobi Expressway Traveler Rest Plaza Southbound
+      [-2.4, -10.5],  // 32: Re-enter Visions City North Boulevard
     ];
-    let busWaypointIndex = 6;
+    let busWaypointIndex = 1;
     let busCurrentSpeed = 5.5;
     let busPrevSpeed = 5.5;
     let busPitch = 0;
@@ -6285,7 +6601,7 @@ export const CityViewport3D: React.FC<CityViewport3DProps> = ({
 
     // Build 3D Illuminated Bus Route Loop Path Line inside busStopVisualizerGroup
     const routePts = busRouteWaypoints.map(
-      ([wx, wz]) => new THREE.Vector3(wx, (wx > 55 && wx < 143 ? 0.22 : 0) + 0.16, wz)
+      ([wx, wz]) => new THREE.Vector3(wx, getBridgeSurfaceElevation(wx, wz) + 0.16, wz)
     );
     routePts.push(routePts[0].clone());
     const busRouteLineGeo = new THREE.BufferGeometry().setFromPoints(routePts);
@@ -6370,7 +6686,7 @@ export const CityViewport3D: React.FC<CityViewport3DProps> = ({
           busGroup.position.z - BUS_DEPOT_COORDS.z
         ) < 5.5
       ) {
-        busWaypointIndex = 6; // Head south toward Sunbeam Café & River Stop
+        busWaypointIndex = 1; // Head south toward Sunbeam Café & River Stop
       }
       const upcomingStop =
         BUS_STOPS.find((s) => s.waypointIdx >= busWaypointIndex) || BUS_STOPS[0];
@@ -6674,30 +6990,157 @@ export const CityViewport3D: React.FC<CityViewport3DProps> = ({
     const fireflies = new THREE.Points(particleGeo, particleMat);
     worldGroup.add(fireflies);
 
-    // 4) 3D Rain Fall Streaks System (Active during rainy weather across the expanded island)
-    const rainCount = 520;
+    // 4) World-Wide 3D Rain Streaks System (World-wrapped around camera focus with natural variation)
+    const rainCount = 460;
+    const RAIN_SPAN = 56;
+    const RAIN_HALF = RAIN_SPAN * 0.5;
     const rainGeo = new THREE.BufferGeometry();
     const rainPositions = new Float32Array(rainCount * 6); // 2 vertices per rain streak
+    const rainColors = new Float32Array(rainCount * 6);
+    const rainSeeds = new Float32Array(rainCount * 3); // [speedMult, streakLen, windVariance]
     for (let i = 0; i < rainCount; i++) {
-      const rx = (Math.random() - 0.5) * 88;
-      const ry = Math.random() * 26;
-      const rz = (Math.random() - 0.5) * 88;
+      const rx = (Math.random() - 0.5) * RAIN_SPAN;
+      const ry = Math.random() * 24;
+      const rz = (Math.random() - 0.5) * RAIN_SPAN;
+      const speedMult = 0.82 + Math.random() * 0.42;
+      const streakLen = 0.65 + Math.random() * 0.72;
+      const windVar = 0.8 + Math.random() * 0.4;
+      rainSeeds[i * 3] = speedMult;
+      rainSeeds[i * 3 + 1] = streakLen;
+      rainSeeds[i * 3 + 2] = windVar;
+
       rainPositions[i * 6] = rx;
       rainPositions[i * 6 + 1] = ry;
       rainPositions[i * 6 + 2] = rz;
-      rainPositions[i * 6 + 3] = rx - 0.14;
-      rainPositions[i * 6 + 4] = ry - 0.92;
+      rainPositions[i * 6 + 3] = rx - 0.14 * streakLen;
+      rainPositions[i * 6 + 4] = ry - streakLen;
       rainPositions[i * 6 + 5] = rz;
+
+      // Subtle depth/brightness variation per streak (top dimmer, tip crisp)
+      const shade = 0.72 + (i % 5) * 0.06;
+      rainColors[i * 6] = shade * 0.76;
+      rainColors[i * 6 + 1] = shade * 0.9;
+      rainColors[i * 6 + 2] = shade;
+      rainColors[i * 6 + 3] = 0.88;
+      rainColors[i * 6 + 4] = 0.96;
+      rainColors[i * 6 + 5] = 1.0;
     }
     rainGeo.setAttribute('position', new THREE.BufferAttribute(rainPositions, 3));
+    rainGeo.setAttribute('color', new THREE.BufferAttribute(rainColors, 3));
     const rainMat = new THREE.LineBasicMaterial({
-      color: '#bae6fd',
+      color: '#e0f2fe',
+      vertexColors: true,
       transparent: true,
       opacity: 0,
+      depthWrite: false,
     });
     const rainLines = new THREE.LineSegments(rainGeo, rainMat);
     rainLines.visible = false;
+    rainLines.frustumCulled = false;
     worldGroup.add(rainLines);
+
+    // 5) Raindrop Ground Splash Particles (Medium/High quality, world-wrapped around focus)
+    const splashCount = 48;
+    const SPLASH_SPAN = 30;
+    const splashGeo = new THREE.BufferGeometry();
+    const splashPositions = new Float32Array(splashCount * 3);
+    const splashPhases = new Float32Array(splashCount);
+    for (let i = 0; i < splashCount; i++) {
+      splashPositions[i * 3] = (Math.random() - 0.5) * SPLASH_SPAN;
+      splashPositions[i * 3 + 1] = 0.12;
+      splashPositions[i * 3 + 2] = (Math.random() - 0.5) * SPLASH_SPAN;
+      splashPhases[i] = Math.random();
+    }
+    splashGeo.setAttribute('position', new THREE.BufferAttribute(splashPositions, 3));
+    const splashMat = new THREE.PointsMaterial({
+      map: mistSpriteTex,
+      color: '#bae6fd',
+      size: 0.36,
+      transparent: true,
+      opacity: 0,
+      depthWrite: false,
+    });
+    const rainSplashes = new THREE.Points(splashGeo, splashMat);
+    rainSplashes.visible = false;
+    rainSplashes.frustumCulled = false;
+    worldGroup.add(rainSplashes);
+
+    // 6) Reflective Rainwater Puddles (1-Draw-Call InstancedMesh across Visions City, Bridge, J-Tech & Konoha)
+    const puddleAlphaTex = createPuddleAlphaTexture();
+    const puddleRippleNormalTex = createPuddleRippleNormalTexture();
+    const puddleGeo = new THREE.PlaneGeometry(1, 1);
+    puddleGeo.rotateX(-Math.PI / 2);
+    const puddleMat = new THREE.MeshStandardMaterial({
+      color: '#1e293b',
+      alphaMap: puddleAlphaTex,
+      normalMap: puddleRippleNormalTex,
+      normalScale: new THREE.Vector2(0.14, 0.14),
+      roughness: 0.04,
+      metalness: 0.32,
+      envMapIntensity: 1.75,
+      transparent: true,
+      opacity: 0,
+      depthWrite: false,
+      polygonOffset: true,
+      polygonOffsetFactor: -2,
+      polygonOffsetUnits: -2,
+    });
+
+    // Curated puddle coordinates [x, y, z, scaleX, scaleZ, rotY] on open roads, plazas & sidewalks
+    const puddlePlacements: [number, number, number, number, number, number][] = [
+      // Visions City roads, sidewalks & Central Starlight Park
+      [-10.5, 0.104, -4.2, 2.8, 1.9, 0.3],
+      [-10.5, 0.104, 15.8, 3.2, 2.1, -0.4],
+      [10.5, 0.104, -18.5, 2.9, 2.0, 0.7],
+      [10.5, 0.104, 16.4, 3.1, 2.2, 0.2],
+      [-22.0, 0.104, 0.9, 2.6, 1.8, -0.5],
+      [24.5, 0.104, -1.1, 3.0, 2.0, 0.45],
+      [0.8, 0.104, -22.5, 2.7, 1.8, 1.1],
+      [-1.1, 0.104, 24.0, 2.9, 2.1, -0.25],
+      [-4.4, 0.106, 5.1, 2.3, 1.7, 0.6],
+      [4.5, 0.106, -3.6, 2.2, 1.6, -0.8],
+      [34.0, 0.104, 1.2, 2.8, 1.9, 0.15],
+      [-31.5, 0.104, -10.5, 2.5, 1.7, 0.9],
+      // Golden Horizon Suspension Bridge deck
+      [72.0, 0.228, 1.35, 3.0, 1.8, 0.1],
+      [98.5, 0.228, -1.3, 3.2, 1.9, -0.15],
+      [124.0, 0.228, 1.45, 2.9, 1.8, 0.2],
+      // J-Tech City avenues & Cyber-Core Plaza
+      [164.0, 0.104, 1.15, 3.1, 2.0, 0.35],
+      [182.0, 0.104, -1.35, 2.9, 1.9, -0.3],
+      [216.0, 0.104, 1.25, 3.0, 2.1, 0.5],
+      [198.0, 0.126, 7.2, 2.6, 1.9, -0.6],
+      [198.0, 0.126, -7.2, 2.7, 1.8, 0.4],
+      [174.0, 0.104, -22.0, 2.5, 1.8, 0.8],
+      [222.0, 0.104, 22.0, 2.8, 1.9, -0.45],
+      // Northern Highway & Konoha Village Streets
+      [1.2, 0.104, -85.0, 2.9, 1.9, 0.2],
+      [-1.2, 0.104, -155.0, 3.1, 2.0, -0.35],
+      [1.3, 0.104, -230.0, 2.8, 1.9, 0.15],
+      [1.5, 0.056, -318.0, 2.9, 2.0, 0.4],
+      [-1.6, 0.056, -342.0, 3.0, 2.1, -0.5],
+      [1.4, 0.056, -365.0, 2.7, 1.9, 0.25],
+      [-4.2, 0.056, -378.0, 2.4, 1.7, 0.75],
+      [4.4, 0.056, -378.0, 2.4, 1.7, -0.75],
+    ];
+
+    const puddleInstancedMesh = new THREE.InstancedMesh(
+      puddleGeo,
+      puddleMat,
+      puddlePlacements.length
+    );
+    const puddleDummy = new THREE.Object3D();
+    puddlePlacements.forEach(([px, py, pz, sx, sz, ry], idx) => {
+      puddleDummy.position.set(px, py, pz);
+      puddleDummy.rotation.set(0, ry, 0);
+      puddleDummy.scale.set(sx, 1, sz);
+      puddleDummy.updateMatrix();
+      puddleInstancedMesh.setMatrixAt(idx, puddleDummy.matrix);
+    });
+    puddleInstancedMesh.instanceMatrix.needsUpdate = true;
+    puddleInstancedMesh.visible = false;
+    puddleInstancedMesh.frustumCulled = false;
+    worldGroup.add(puddleInstancedMesh);
 
     // 10. Create Articulated Humanoid Characters (Player + AI Residents)
     const playerRig = createHumanoidRig({
@@ -6979,92 +7422,6 @@ export const CityViewport3D: React.FC<CityViewport3DProps> = ({
     };
     window.addEventListener('keydown', handleKeyDown);
     window.addEventListener('keyup', handleKeyUp);
-
-    // Helper to clamp any target or player position to Visions City, Bridge, J-Tech City, Extended 750m Northern Shinobi Highway & Konoha
-    const clampToWalkableWorld = (rawX: number, rawZ: number): { x: number; z: number } => {
-      // 0A. Konoha Sanctuary (Center: 0, -854, Radius: 94m)
-      const distNinjaVillage = Math.hypot(rawX, rawZ - -854);
-      if (distNinjaVillage <= 94) {
-        return { x: rawX, z: rawZ };
-      }
-      // 0B. Extended 750m Northern Shinobi Highway & Scenic Corridor (z = -35 to -794, x = -46 to +46)
-      if (rawZ <= -35 && rawZ >= -794 && Math.abs(rawX) <= 46) {
-        return { x: rawX, z: rawZ };
-      }
-      // 1. South Harbor Boardwalk Pier on Visions City
-      if (Math.abs(rawX) < 2.6 && rawZ >= 55 && rawZ <= 79) {
-        return { x: rawX, z: rawZ };
-      }
-      // 2. Golden Horizon Suspension Bridge Corridor (x = 55..143, z = -5.0..5.0)
-      if (rawX >= 55 && rawX <= 143 && Math.abs(rawZ) <= 5.0) {
-        return { x: rawX, z: rawZ };
-      }
-      // 3. Visions City Island (Center: 0, 0, Radius: 63.5m)
-      const distCity1 = Math.hypot(rawX, rawZ);
-      if (distCity1 <= 63.5) {
-        return { x: rawX, z: rawZ };
-      }
-      // 4. J-Tech City Second City Island (Center: 198, 0, Radius: 58.8m)
-      const distCity2 = Math.hypot(rawX - 198, rawZ);
-      if (distCity2 <= 58.8) {
-        return { x: rawX, z: rawZ };
-      }
-      // 5. Direct J-Tech City to Konoha Bridge Corridor (Connecting (198, -15) to (0, -720))
-      const bridgeDx = 0 - 198;
-      const bridgeDz = -720 - (-15);
-      const bridgeLenSq = bridgeDx * bridgeDx + bridgeDz * bridgeDz;
-      let tLine = ((rawX - 198) * bridgeDx + (rawZ - (-15)) * bridgeDz) / bridgeLenSq;
-      tLine = Math.max(0, Math.min(1, tLine));
-      const projX = 198 + tLine * bridgeDx;
-      const projZ = -15 + tLine * bridgeDz;
-      if (Math.hypot(rawX - projX, rawZ - projZ) <= 5.5) {
-        return { x: rawX, z: rawZ };
-      }
-      // If slightly outside the Extended Northern Shinobi Highway guardrails, clamp to the highway corridor
-      if (rawZ < -55 && rawZ > -785) {
-        return {
-          x: THREE.MathUtils.clamp(rawX, -46, 46),
-          z: rawZ,
-        };
-      }
-      // If outside Ninja Village boundary in the far north, clamp radially to Ninja Village
-      if (rawZ <= -785) {
-        const ang3 = Math.atan2(rawZ - -854, rawX);
-        return {
-          x: Math.cos(ang3) * 94,
-          z: -854 + Math.sin(ang3) * 94,
-        };
-      }
-      // If slightly outside the bridge guardrails while over the ocean channel, slide along the bridge railing!
-      if (rawX > 58 && rawX < 140 && Math.abs(rawZ) < 18) {
-        return {
-          x: rawX,
-          z: THREE.MathUtils.clamp(rawZ, -4.95, 4.95),
-        };
-      }
-      // Otherwise clamp radially to whichever island is closer
-      if (rawX >= 100) {
-        const ang2 = Math.atan2(rawZ, rawX - 198);
-        return {
-          x: 198 + Math.cos(ang2) * 58.8,
-          z: Math.sin(ang2) * 58.8,
-        };
-      }
-      const ang1 = Math.atan2(rawZ, rawX);
-      return {
-        x: Math.cos(ang1) * 63.5,
-        z: Math.sin(ang1) * 63.5,
-      };
-    };
-
-    const getBridgeSurfaceElevation = (px: number, pz: number): number => {
-      if (px > 55 && px < 143 && Math.abs(pz) <= 5.6) {
-        if (px < 60) return ((px - 55) / 5) * 0.22;
-        if (px > 138) return ((143 - px) / 5) * 0.22;
-        return 0.22;
-      }
-      return 0;
-    };
 
     travelToSpotRef.current = (destX: number, destZ: number, walkThere = false) => {
       const clamped = clampToWalkableWorld(destX, destZ);
@@ -7431,7 +7788,38 @@ export const CityViewport3D: React.FC<CityViewport3DProps> = ({
     };
     const cloudSunnyColor = new THREE.Color('#ffffff');
     const cloudOvercastColor = new THREE.Color('#cbd5e1');
-    const cloudRainyColor = new THREE.Color('#64748b');
+    const cloudRainyColor = new THREE.Color('#475569');
+    const cloudNightRainColor = new THREE.Color('#1e293b');
+    const _tmpSkyColor = new THREE.Color();
+    const _tmpSunColor = new THREE.Color();
+    const _tmpCloudColor = new THREE.Color();
+    const _tmpCanopyColor = new THREE.Color();
+    const _tmpHemiSky = new THREE.Color();
+    const _tmpHemiGround = new THREE.Color();
+    const _sunnyHemiSky = new THREE.Color('#fffbeb');
+    const _cloudyHemiSky = new THREE.Color('#cbd5e1');
+    const _rainyHemiSky = new THREE.Color('#64748b');
+    const _nightHemiSky = new THREE.Color('#334155');
+    const _sunnyHemiGround = new THREE.Color('#4d9c46');
+    const _rainyHemiGround = new THREE.Color('#273549');
+    const _dryWhite = new THREE.Color('#ffffff');
+    const _wetRoadTint = new THREE.Color('#94a3b8');
+    const _wetPaverTint = new THREE.Color('#cbd5e1');
+    const _dryCurbColor = new THREE.Color('#cbd5e1');
+    const _wetCurbColor = new THREE.Color('#94a3b8');
+    const _cloudySunColor = new THREE.Color('#e2e8f0');
+    const _rainySunColor = new THREE.Color('#94a3b8');
+
+    let weatherCloudyMix =
+      weatherRef.current === 'cloudy' || weatherRef.current === 'rainy' ? 1 : 0;
+    let weatherRainMix = weatherRef.current === 'rainy' ? 1 : 0;
+    let weatherWetness = weatherRef.current === 'rainy' ? 1 : 0;
+    let weatherIntensitySmooth =
+      weatherIntensityRef.current === 'heavy'
+        ? 1.0
+        : weatherIntensityRef.current === 'light'
+        ? 0.45
+        : 0.75;
 
     const normalizeAngle = (a: number) => ((a + Math.PI * 3) % (Math.PI * 2)) - Math.PI;
 
@@ -7443,34 +7831,80 @@ export const CityViewport3D: React.FC<CityViewport3DProps> = ({
       const dt = Math.min(0.05, clock.getDelta());
       const elapsed = clock.getElapsedTime();
 
-      // A. Update Day/Night Sky, Weather Atmosphere, Sun/Moon Trajectory, Clouds & Lighting
+      // A. Smooth Meteorological Weather Transitions (dt-damped, preserves Day/Night)
       const phase = timePhaseRef.current;
       const currentWeather = weatherRef.current;
-      const targetSky =
-        currentWeather === 'rainy'
-          ? rainySkyColors[phase]
-          : currentWeather === 'cloudy'
-          ? cloudySkyColors[phase]
-          : skyColors[phase];
-      const targetSun = sunColors[phase];
+      const targetCloudyMix =
+        currentWeather === 'cloudy' || currentWeather === 'rainy' ? 1.0 : 0.0;
+      const targetRainMix = currentWeather === 'rainy' ? 1.0 : 0.0;
+      const targetIntensity =
+        weatherIntensityRef.current === 'heavy'
+          ? 1.0
+          : weatherIntensityRef.current === 'light'
+          ? 0.45
+          : 0.75;
+
+      const weatherRate = 1 - Math.exp(-1.55 * dt);
+      const wetnessRate = 1 - Math.exp((currentWeather === 'rainy' ? -1.15 : -0.72) * dt);
+      weatherCloudyMix = THREE.MathUtils.lerp(weatherCloudyMix, targetCloudyMix, weatherRate);
+      weatherRainMix = THREE.MathUtils.lerp(weatherRainMix, targetRainMix, weatherRate);
+      weatherWetness = THREE.MathUtils.lerp(weatherWetness, targetRainMix, wetnessRate);
+      weatherIntensitySmooth = THREE.MathUtils.lerp(
+        weatherIntensitySmooth,
+        targetIntensity,
+        weatherRate
+      );
+
+      const overcastOnlyMix = Math.max(0, weatherCloudyMix - weatherRainMix);
+      const weatherLerp = 1 - Math.exp(-2.4 * dt);
+
+      _tmpSkyColor
+        .copy(skyColors[phase])
+        .lerp(cloudySkyColors[phase], weatherCloudyMix)
+        .lerp(rainySkyColors[phase], weatherRainMix);
+
+      _tmpSunColor
+        .copy(sunColors[phase])
+        .lerp(_cloudySunColor, overcastOnlyMix * 0.48)
+        .lerp(_rainySunColor, weatherRainMix * 0.72);
 
       if (scene.background instanceof THREE.Color) {
-        scene.background.lerp(targetSky, 0.04);
+        scene.background.lerp(_tmpSkyColor, weatherLerp);
       }
       if (scene.fog instanceof THREE.FogExp2) {
-        scene.fog.color.lerp(targetSky, 0.04);
+        scene.fog.color.lerp(_tmpSkyColor, weatherLerp);
         const targetFogDensity =
-          currentWeather === 'rainy' ? 0.0052 : currentWeather === 'cloudy' ? 0.0038 : 0.0024;
-        scene.fog.density = THREE.MathUtils.lerp(scene.fog.density, targetFogDensity, 0.04);
+          0.0018 +
+          overcastOnlyMix * (0.0014 + weatherIntensitySmooth * 0.0006) +
+          weatherRainMix * (0.0031 + weatherIntensitySmooth * 0.0012);
+        scene.fog.density = THREE.MathUtils.lerp(
+          scene.fog.density,
+          targetFogDensity,
+          weatherLerp
+        );
       }
-      dirLight.color.lerp(targetSun, 0.04);
-      celestialOrbMat.color.lerp(targetSun, 0.05);
-      celestialOrb.visible = currentWeather !== 'rainy';
+
+      dirLight.color.lerp(_tmpSunColor, weatherLerp);
+      celestialOrbMat.color.lerp(_tmpSunColor, weatherLerp);
+      const targetOrbOpacity = Math.max(
+        0,
+        1.0 - overcastOnlyMix * 0.76 - weatherRainMix * 1.0
+      );
+      celestialOrbMat.opacity = THREE.MathUtils.lerp(
+        celestialOrbMat.opacity,
+        targetOrbOpacity,
+        weatherLerp
+      );
+      celestialOrb.visible = celestialOrbMat.opacity > 0.02;
 
       const sunAngle = ((gameHourRef.current - 6) / 24) * Math.PI * 2;
       const sunX = Math.cos(sunAngle) * 58;
       const sunY = Math.max(9, Math.sin(sunAngle) * 52 + 14);
       celestialOrb.position.set(camOrbit.focusX + sunX * 1.5, sunY * 1.2, -78);
+
+      // Soften directional shadows smoothly under cloud coverage
+      dirLight.shadow.radius =
+        2.0 + overcastOnlyMix * 2.4 + weatherRainMix * 3.4;
 
       // Smart Shadow Map Caching: Update directional shadow camera & shadow map when moving >0.48m (~6Hz while in motion, or throttled to 1.8s when idle to track slow sun movement)
       const shadowDistMoved = Math.hypot(
@@ -7491,79 +7925,191 @@ export const CityViewport3D: React.FC<CityViewport3DProps> = ({
         }
       }
 
-      // Gentle cloud drift & weather cloud styling
-      cloudsGroup.rotation.y =
-        elapsed * (currentWeather === 'rainy' ? 0.016 : currentWeather === 'cloudy' ? 0.012 : 0.008);
-      const targetCloudColor =
-        currentWeather === 'rainy'
-          ? cloudRainyColor
-          : currentWeather === 'cloudy'
-          ? cloudOvercastColor
-          : cloudSunnyColor;
-      cloudMat.color.lerp(targetCloudColor, 0.05);
-      cloudMat.opacity = THREE.MathUtils.lerp(
-        cloudMat.opacity,
-        currentWeather === 'rainy' ? 0.96 : currentWeather === 'cloudy' ? 0.92 : 0.85,
-        0.05
+      // World-Wrapping Drifting 3D Clouds & Overcast Canopy across Visions City, Bridge, J-Tech & Konoha
+      const cloudWindX =
+        elapsed * (1.2 + weatherCloudyMix * 0.9 + weatherRainMix * 1.3);
+      const cloudWindZ = elapsed * (0.35 + weatherRainMix * 0.55);
+      const CLOUD_SPAN = 176;
+      const CLOUD_HALF = CLOUD_SPAN * 0.5;
+      const extraCloudOpacity = THREE.MathUtils.clamp(
+        weatherCloudyMix * (0.72 + weatherIntensitySmooth * 0.22),
+        0,
+        0.96
       );
+      const clusterScaleBoost =
+        1.0 + overcastOnlyMix * 0.25 + weatherRainMix * 0.42;
 
-      // Wet surface reflections when raining
-      const targetRoadRoughness = currentWeather === 'rainy' ? 0.32 : 0.85;
-      const targetPlazaRoughness = currentWeather === 'rainy' ? 0.28 : 0.74;
-      roadMat.roughness = THREE.MathUtils.lerp(roadMat.roughness, targetRoadRoughness, 0.05);
-      plazaMat.roughness = THREE.MathUtils.lerp(plazaMat.roughness, targetPlazaRoughness, 0.05);
+      for (let cIdx = 0; cIdx < cloudClusterEntries.length; cIdx++) {
+        const entry = cloudClusterEntries[cIdx];
+        if (entry.isOvercastExtra && extraCloudOpacity < 0.02) {
+          entry.group.visible = false;
+          continue;
+        }
+        entry.group.visible = true;
+        const wxRaw = entry.baseX + cloudWindX * entry.speedFactor;
+        const wzRaw = entry.baseZ + cloudWindZ * entry.speedFactor;
+        const relX =
+          ((((wxRaw - camOrbit.focusX + CLOUD_HALF) % CLOUD_SPAN) + CLOUD_SPAN) %
+            CLOUD_SPAN) -
+          CLOUD_HALF;
+        const relZ =
+          ((((wzRaw - camOrbit.focusZ + CLOUD_HALF) % CLOUD_SPAN) + CLOUD_SPAN) %
+            CLOUD_SPAN) -
+          CLOUD_HALF;
+        entry.group.position.set(
+          camOrbit.focusX + relX,
+          entry.baseY + Math.sin(elapsed * 0.35 + cIdx) * 0.4,
+          camOrbit.focusZ + relZ
+        );
+        const sMult = entry.isOvercastExtra
+          ? entry.baseScale * (0.55 + 0.65 * weatherCloudyMix) * clusterScaleBoost
+          : entry.baseScale * clusterScaleBoost;
+        entry.group.scale.setScalar(sMult);
+      }
+
+      const dayRainCloudTarget =
+        phase === 'night' ? cloudNightRainColor : cloudRainyColor;
+      _tmpCloudColor
+        .copy(cloudSunnyColor)
+        .lerp(cloudOvercastColor, weatherCloudyMix)
+        .lerp(dayRainCloudTarget, weatherRainMix);
+      cloudMat.color.copy(_tmpCloudColor);
+      cloudExtraMat.color.copy(_tmpCloudColor);
+      cloudMat.opacity =
+        0.66 + overcastOnlyMix * 0.22 + weatherRainMix * 0.3;
+      cloudExtraMat.opacity = extraCloudOpacity;
+
+      // High-altitude overcast cloud sheet smoothly fading in during Cloudy & Rainy
+      const targetCanopyOpacity = THREE.MathUtils.clamp(
+        overcastOnlyMix * (0.36 + weatherIntensitySmooth * 0.18) +
+          weatherRainMix * (0.64 + weatherIntensitySmooth * 0.18),
+        0,
+        0.84
+      );
+      cloudCanopyMat.opacity = THREE.MathUtils.lerp(
+        cloudCanopyMat.opacity,
+        targetCanopyOpacity,
+        weatherLerp
+      );
+      cloudCanopyMesh.visible = cloudCanopyMat.opacity > 0.015;
+      if (cloudCanopyMesh.visible) {
+        cloudCanopyMesh.position.x = camOrbit.focusX;
+        cloudCanopyMesh.position.z = camOrbit.focusZ;
+        cloudCanopyTex.offset.x = (elapsed * 0.014) % 1;
+        cloudCanopyTex.offset.y = (elapsed * 0.008) % 1;
+        _tmpCanopyColor.copy(_tmpSkyColor).lerp(_tmpCloudColor, 0.55);
+        cloudCanopyMat.color.copy(_tmpCanopyColor);
+      }
+
+      // Wet Roads, Sidewalks, Plazas, Curbs & Ground + Reflective Rainwater Puddles
+      roadMat.roughness = THREE.MathUtils.lerp(0.80, 0.18, weatherWetness);
+      roadMat.envMapIntensity = THREE.MathUtils.lerp(1.0, 1.85, weatherWetness);
+      roadMat.color.copy(_dryWhite).lerp(_wetRoadTint, weatherWetness * 0.85);
+
+      sidewalkMat.roughness = THREE.MathUtils.lerp(0.78, 0.24, weatherWetness);
+      sidewalkMat.envMapIntensity = THREE.MathUtils.lerp(1.0, 1.55, weatherWetness);
+      sidewalkMat.color.copy(_dryWhite).lerp(_wetPaverTint, weatherWetness * 0.72);
+
+      plazaMat.roughness = THREE.MathUtils.lerp(0.74, 0.20, weatherWetness);
+      plazaMat.envMapIntensity = THREE.MathUtils.lerp(1.0, 1.72, weatherWetness);
+      plazaMat.color.copy(_dryWhite).lerp(_wetPaverTint, weatherWetness * 0.72);
+
+      curbStoneMat.roughness = THREE.MathUtils.lerp(0.62, 0.26, weatherWetness);
+      curbStoneMat.color.copy(_dryCurbColor).lerp(_wetCurbColor, weatherWetness);
+
+      groundMat.roughness = THREE.MathUtils.lerp(0.84, 0.54, weatherWetness);
+
+      // Puddles & reflections scaled cleanly by Graphics Quality
+      const canShowPuddles = qualityRef.current !== 'low';
+      const targetPuddleOpacity = canShowPuddles
+        ? THREE.MathUtils.clamp(
+            weatherWetness * (0.64 + weatherIntensitySmooth * 0.26),
+            0,
+            0.9
+          )
+        : 0;
+      puddleMat.opacity = targetPuddleOpacity;
+      puddleInstancedMesh.visible = canShowPuddles && targetPuddleOpacity > 0.02;
+      if (puddleInstancedMesh.visible) {
+        puddleMat.envMapIntensity =
+          qualityRef.current === 'high' ? 1.95 : 1.35;
+        if (qualityRef.current === 'high' && frameCounter % 2 === 0) {
+          puddleRippleNormalTex.offset.x = (elapsed * 0.12) % 1;
+          puddleRippleNormalTex.offset.y = (elapsed * 0.09) % 1;
+        }
+      }
 
       const isNightOrSunset = phase === 'night' || phase === 'sunset';
-      const weatherLightFactor =
-        currentWeather === 'rainy'
-          ? weatherIntensityRef.current === 'heavy'
-            ? 0.42
-            : weatherIntensityRef.current === 'light'
-            ? 0.68
-            : 0.55
-          : currentWeather === 'cloudy'
-          ? weatherIntensityRef.current === 'heavy'
-            ? 0.62
-            : weatherIntensityRef.current === 'light'
-            ? 0.88
-            : 0.78
-          : weatherIntensityRef.current === 'heavy'
-          ? 1.15
-          : weatherIntensityRef.current === 'light'
-          ? 0.95
-          : 1.0;
-      const baseDirIntensity = phase === 'night' ? 0.42 : phase === 'sunset' ? 0.92 : 1.48;
+      const sunnyFactor = 0.92 + weatherIntensitySmooth * 0.18;
+      const cloudyFactor = 0.78 - weatherIntensitySmooth * 0.2;
+      const rainyFactor = 0.56 - weatherIntensitySmooth * 0.24;
+      const weatherLightFactor = THREE.MathUtils.lerp(
+        THREE.MathUtils.lerp(sunnyFactor, cloudyFactor, weatherCloudyMix),
+        rainyFactor,
+        weatherRainMix
+      );
+      const baseDirIntensity =
+        phase === 'night' ? 0.42 : phase === 'sunset' ? 0.94 : 1.52;
       dirLight.intensity = THREE.MathUtils.lerp(
         dirLight.intensity,
         baseDirIntensity * weatherLightFactor,
-        0.05
+        weatherLerp
       );
+
+      _tmpHemiSky
+        .copy(phase === 'night' ? _nightHemiSky : _sunnyHemiSky)
+        .lerp(_cloudyHemiSky, overcastOnlyMix * 0.85)
+        .lerp(_rainyHemiSky, weatherRainMix * 0.9);
+      _tmpHemiGround
+        .copy(_sunnyHemiGround)
+        .lerp(_rainyHemiGround, Math.max(overcastOnlyMix * 0.45, weatherRainMix * 0.85));
+      hemiLight.color.lerp(_tmpHemiSky, weatherLerp);
+      hemiLight.groundColor.lerp(_tmpHemiGround, weatherLerp);
+
+      const baseHemiIntensity =
+        phase === 'night' ? 0.40 : phase === 'sunset' ? 0.78 : 0.96;
+      const targetHemiIntensity =
+        baseHemiIntensity *
+        (1.0 + overcastOnlyMix * 0.14 - weatherRainMix * 0.26);
       hemiLight.intensity = THREE.MathUtils.lerp(
         hemiLight.intensity,
-        (phase === 'night' ? 0.38 : 0.85) * (currentWeather === 'rainy' ? 0.75 : 1.0),
-        0.05
+        targetHemiIntensity,
+        weatherLerp
+      );
+      rimLight.intensity = THREE.MathUtils.lerp(
+        rimLight.intensity,
+        0.5 + weatherRainMix * 0.22,
+        weatherLerp
       );
 
       const targetEmissive =
         phase === 'night'
           ? 1.25
-          : phase === 'sunset' || currentWeather === 'rainy'
-          ? 0.82
-          : currentWeather === 'cloudy'
-          ? 0.28
-          : 0.12;
+          : phase === 'sunset'
+          ? 0.85
+          : 0.12 + overcastOnlyMix * 0.22 + weatherRainMix * 0.76;
       windowMaterials.forEach((m) => {
-        m.emissiveIntensity = THREE.MathUtils.lerp(m.emissiveIntensity, targetEmissive, 0.05);
+        m.emissiveIntensity = THREE.MathUtils.lerp(
+          m.emissiveIntensity,
+          targetEmissive,
+          weatherLerp
+        );
       });
       lampBulbMats.forEach((m) => {
-        m.emissiveIntensity = THREE.MathUtils.lerp(m.emissiveIntensity, targetEmissive * 1.25, 0.05);
+        m.emissiveIntensity = THREE.MathUtils.lerp(
+          m.emissiveIntensity,
+          targetEmissive * 1.25,
+          weatherLerp
+        );
       });
 
       // 1) Animate Evening & Night Fireflies (Staggered to even frames for bus efficiency)
       particleMat.opacity = THREE.MathUtils.lerp(
         particleMat.opacity,
-        isNightOrSunset && currentWeather !== 'rainy' && qualityRef.current !== 'low' ? 0.88 : 0,
-        0.04
+        isNightOrSunset && weatherRainMix < 0.2 && qualityRef.current !== 'low'
+          ? 0.88 * (1 - weatherRainMix)
+          : 0,
+        weatherLerp
       );
       if (particleMat.opacity > 0.02 && frameCounter % 2 === 0) {
         const ffAttr = particleGeo.getAttribute('position') as THREE.BufferAttribute;
@@ -7575,14 +8121,12 @@ export const CityViewport3D: React.FC<CityViewport3DProps> = ({
         ffAttr.needsUpdate = true;
       }
 
-      // 2) Animate Falling Leaves & Sakura Petals in the Park during Sunny (and Breezy) Weather
+      // 2) Animate Falling Leaves & Sakura Petals in the Park during Sunny (and Breezy Cloudy) Weather
       const targetLeafOpacity =
-        currentWeather === 'sunny' && phase !== 'night'
-          ? 0.94
-          : currentWeather === 'cloudy' && phase !== 'night'
-          ? 0.48
+        phase !== 'night'
+          ? Math.max(0, 0.94 * (1 - weatherCloudyMix * 0.5 - weatherRainMix * 0.9))
           : 0;
-      leafMat.opacity = THREE.MathUtils.lerp(leafMat.opacity, targetLeafOpacity, 0.05);
+      leafMat.opacity = THREE.MathUtils.lerp(leafMat.opacity, targetLeafOpacity, weatherLerp);
       fallingLeaves.visible = leafMat.opacity > 0.02 && qualityRef.current !== 'low';
       if (fallingLeaves.visible) {
         const lAttr = leafGeo.getAttribute('position') as THREE.BufferAttribute;
@@ -7606,17 +8150,10 @@ export const CityViewport3D: React.FC<CityViewport3DProps> = ({
 
       // 3) Animate Gentle Morning & Dawn Mist (plus soft mist during Cloudy/Rainy hours — Staggered to odd frames)
       const isMorningOrDawn = phase === 'dawn' || phase === 'morning';
-      const targetMistOpacity =
-        isMorningOrDawn && currentWeather === 'sunny'
-          ? phase === 'dawn'
-            ? 0.52
-            : 0.36
-          : isMorningOrDawn
-          ? 0.58
-          : currentWeather === 'cloudy' || currentWeather === 'rainy'
-          ? 0.26
-          : 0;
-      mistMat.opacity = THREE.MathUtils.lerp(mistMat.opacity, targetMistOpacity, 0.04);
+      const targetMistOpacity = isMorningOrDawn
+        ? (phase === 'dawn' ? 0.48 : 0.32) + weatherCloudyMix * 0.16
+        : overcastOnlyMix * 0.18 + weatherRainMix * 0.28;
+      mistMat.opacity = THREE.MathUtils.lerp(mistMat.opacity, targetMistOpacity, weatherLerp);
       morningMist.visible = mistMat.opacity > 0.015 && qualityRef.current !== 'low';
       if (morningMist.visible && frameCounter % 2 === 1) {
         const mAttr = mistGeo.getAttribute('position') as THREE.BufferAttribute;
@@ -7632,31 +8169,106 @@ export const CityViewport3D: React.FC<CityViewport3DProps> = ({
         mAttr.needsUpdate = true;
       }
 
-      // 4) Animate 3D Rain Streaks when weather is rainy
+      // 4) Animate World-Wide 3D Rain Streaks & Ground Splashes (Active throughout Visions City, Bridge, J-Tech & Konoha)
       const targetRainOpacity =
-        currentWeather === 'rainy'
-          ? weatherIntensityRef.current === 'heavy'
-            ? 0.88
-            : weatherIntensityRef.current === 'light'
-            ? 0.35
-            : 0.58
-          : 0;
-      rainMat.opacity = THREE.MathUtils.lerp(rainMat.opacity, targetRainOpacity, 0.08);
+        weatherRainMix * (0.28 + weatherIntensitySmooth * 0.56);
+      rainMat.opacity = THREE.MathUtils.lerp(
+        rainMat.opacity,
+        targetRainOpacity,
+        1 - Math.exp(-3.2 * dt)
+      );
       rainLines.visible = rainMat.opacity > 0.02;
       if (rainLines.visible) {
+        const qualityMaxDrops =
+          qualityRef.current === 'low'
+            ? 220
+            : qualityRef.current === 'medium'
+            ? 340
+            : rainCount;
+        const activeRainCount = Math.max(
+          80,
+          Math.min(
+            qualityMaxDrops,
+            Math.round(qualityMaxDrops * (0.42 + weatherIntensitySmooth * 0.58))
+          )
+        );
+        rainGeo.setDrawRange(0, activeRainCount * 2);
+
         const posAttr = rainGeo.getAttribute('position') as THREE.BufferAttribute;
         const arr = posAttr.array as Float32Array;
-        const fallStep =
-          (weatherIntensityRef.current === 'heavy' ? 34 : weatherIntensityRef.current === 'light' ? 16 : 24) * dt;
-        for (let i = 0; i < rainCount; i++) {
-          let yTop = arr[i * 6 + 1] - fallStep;
-          if (yTop < 0.2) {
-            yTop = 22 + Math.random() * 4;
+        const baseFallSpeed = 14 + weatherIntensitySmooth * 18;
+        const gustX = -1.6 - Math.sin(elapsed * 0.42) * 0.95;
+        const gustZ = -0.6 + Math.cos(elapsed * 0.33) * 0.55;
+        const focusX = camOrbit.focusX;
+        const focusZ = camOrbit.focusZ;
+
+        for (let i = 0; i < activeRainCount; i++) {
+          const speedMult = rainSeeds[i * 3];
+          const streakLen = rainSeeds[i * 3 + 1];
+          const windVar = rainSeeds[i * 3 + 2];
+
+          let rx = arr[i * 6] + gustX * windVar * dt;
+          let yTop = arr[i * 6 + 1] - baseFallSpeed * speedMult * dt;
+          let rz = arr[i * 6 + 2] + gustZ * windVar * dt;
+
+          // Wrap X & Z seamlessly around camera focus so rain covers the entire world
+          let dx = rx - focusX;
+          if (dx > RAIN_HALF) rx -= RAIN_SPAN;
+          else if (dx < -RAIN_HALF) rx += RAIN_SPAN;
+
+          let dz = rz - focusZ;
+          if (dz > RAIN_HALF) rz -= RAIN_SPAN;
+          else if (dz < -RAIN_HALF) rz += RAIN_SPAN;
+
+          const groundFloor = rx > 55 && rx < 143 ? 0.25 : 0.06;
+          if (yTop < groundFloor) {
+            yTop = 21 + ((i * 7.3) % 5.5);
           }
+
+          arr[i * 6] = rx;
           arr[i * 6 + 1] = yTop;
-          arr[i * 6 + 4] = yTop - 0.92;
+          arr[i * 6 + 2] = rz;
+          arr[i * 6 + 3] = rx - gustX * 0.045 * streakLen;
+          arr[i * 6 + 4] = yTop - streakLen;
+          arr[i * 6 + 5] = rz - gustZ * 0.045 * streakLen;
         }
         posAttr.needsUpdate = true;
+      }
+
+      // Ground raindrop splash droplets around focus (Medium & High quality)
+      const showSplashes =
+        weatherRainMix > 0.15 && qualityRef.current !== 'low';
+      splashMat.opacity = showSplashes
+        ? rainMat.opacity * 0.62
+        : 0;
+      rainSplashes.visible = splashMat.opacity > 0.02;
+      if (rainSplashes.visible && frameCounter % 2 === 0) {
+        const sAttr = splashGeo.getAttribute('position') as THREE.BufferAttribute;
+        const sArr = sAttr.array as Float32Array;
+        const focusX = camOrbit.focusX;
+        const focusZ = camOrbit.focusZ;
+        const SPLASH_HALF = SPLASH_SPAN * 0.5;
+        for (let i = 0; i < splashCount; i++) {
+          splashPhases[i] += dt * (2.6 + (i % 4) * 0.45);
+          let sx = sArr[i * 3];
+          let sz = sArr[i * 3 + 2];
+          if (splashPhases[i] >= 1.0) {
+            splashPhases[i] -= 1.0;
+            sx = focusX + (Math.random() - 0.5) * SPLASH_SPAN;
+            sz = focusZ + (Math.random() - 0.5) * SPLASH_SPAN;
+          } else {
+            if (sx - focusX > SPLASH_HALF) sx -= SPLASH_SPAN;
+            else if (sx - focusX < -SPLASH_HALF) sx += SPLASH_SPAN;
+            if (sz - focusZ > SPLASH_HALF) sz -= SPLASH_SPAN;
+            else if (sz - focusZ < -SPLASH_HALF) sz += SPLASH_SPAN;
+          }
+          const arc = Math.sin(splashPhases[i] * Math.PI);
+          const groundY = getBridgeSurfaceElevation(sx, sz);
+          sArr[i * 3] = sx;
+          sArr[i * 3 + 1] = groundY + 0.08 + arc * 0.24;
+          sArr[i * 3 + 2] = sz;
+        }
+        sAttr.needsUpdate = true;
       }
       crystalSpire.rotation.y = elapsed * 0.7;
       crystalSpire.position.y = 2.32 + Math.sin(elapsed * 2.4) * 0.08;
@@ -7989,7 +8601,7 @@ export const CityViewport3D: React.FC<CityViewport3DProps> = ({
         setExplorerZone(nextZone);
       }
 
-      ninjaVillageBuild.updateAnimations(elapsed, phase === 'night');
+      ninjaVillageBuild.updateAnimations(elapsed, phase === 'night', weatherWetness);
 
       // Vertical Jump & Gravity Physics (Skipped while in controlled 3D Bridge Hyper-Glide Fast Travel)
       if (
@@ -8220,8 +8832,8 @@ export const CityViewport3D: React.FC<CityViewport3DProps> = ({
       };
 
       // =======================================================================================
-      // 5A-CAR. ANIMATE CYBERPUNK SUPERCAR ("CYBER-VALKYRIE GT" 🏎️)
-      //         CRITICAL RULE: Car ONLY moves when Player sits inside it AND presses Move!
+      // 5A-CAR. ANIMATE CYBERPUNK SUPERCAR ("CYBER-VALKYRIE GT")
+      //         Autopilot follows Stage 1 GPS waypoints cleanly; Manual override cancels Autopilot!
       // =======================================================================================
       const targetGullwingOpen =
         cyberCarDoorsOpenRef.current || (!isCyberCarMovingRef.current && carGullwingOpenAmount > 0.05)
@@ -8241,20 +8853,48 @@ export const CityViewport3D: React.FC<CityViewport3DProps> = ({
       carPrevSpeed = carCurrentSpeed;
       let carWaitingAtTrafficLight = false;
 
-      // The Cyber Car ONLY moves if the player is seated inside AND has pressed the Move button!
+      // Autopilot Waypoint & Stuck Tracking Refs inside animation scope
+      const wState = dreamCruiserGroup.userData as {
+        autopilotToken?: number;
+        autopilotCursor?: number;
+        stuckCheckTimer?: number;
+        stuckLastX?: number;
+        stuckLastZ?: number;
+      };
+
+      const hasStickInput = Math.hypot(moveX, moveY) > 0.08;
+      if (isRidingCyberCarRef.current && hasStickInput && isCarAutopilotActiveRef.current) {
+        // Any manual joystick / WASD steering or acceleration immediately cancels Autopilot!
+        callbacksRef.current.onStopCarAutopilot?.('manual_override');
+        cyberCarDriveModeRef.current = 'manual';
+        setCyberCarDriveMode('manual');
+        setIsCyberCarMoving(true);
+        isCyberCarMovingRef.current = true;
+        setCyberCarDestLabel('Manual Steering (Autopilot Cancelled)');
+      }
+
+      const isAutopilotDriving =
+        isRidingCyberCarRef.current && isCarAutopilotActiveRef.current;
+
       const canCyberCarMoveNow =
-        isRidingCyberCarRef.current && isCyberCarMovingRef.current;
+        isRidingCyberCarRef.current &&
+        (isCyberCarMovingRef.current || isAutopilotDriving);
 
       const isManualCarSteer =
-        canCyberCarMoveNow &&
-        (Math.hypot(moveX, moveY) > 0.08 || cyberCarDriveModeRef.current === 'manual');
+        canCyberCarMoveNow && !isAutopilotDriving && (hasStickInput || cyberCarDriveModeRef.current === 'manual');
+
+      const applyCarWorldBoundsAndObstacles = (nx: number, nz: number): { x: number; z: number } => {
+        const c1 = clampToWalkableWorld(nx, nz, 0.95);
+        const c2 = resolveVehicleWorldCollision(c1.x, c1.z, 1.05);
+        return { x: c2.x, z: c2.z };
+      };
 
       if (!canCyberCarMoveNow) {
         // Car is PARKED / STOPPED — smoothly brake to 0 and hold position!
         carCurrentSpeed = THREE.MathUtils.lerp(carCurrentSpeed, 0, 1 - Math.exp(-10 * dt));
         carSteerAngle = THREE.MathUtils.lerp(carSteerAngle, 0, 1 - Math.exp(-8 * dt));
+        wState.stuckCheckTimer = 0;
       } else if (isManualCarSteer) {
-        const hasStickInput = Math.hypot(moveX, moveY) > 0.08;
         if (hasStickInput && cyberCarDriveModeRef.current !== 'manual') {
           cyberCarDriveModeRef.current = 'manual';
           setCyberCarDriveMode('manual');
@@ -8274,12 +8914,12 @@ export const CityViewport3D: React.FC<CityViewport3DProps> = ({
             dreamCruiserGroup.position.x + Math.sin(steerInputAngle) * stepMove;
           const nextCarZ =
             dreamCruiserGroup.position.z + Math.cos(steerInputAngle) * stepMove;
-          const clampedCar = clampToWalkableWorld(nextCarX, nextCarZ);
+          const safeCar = applyCarWorldBoundsAndObstacles(nextCarX, nextCarZ);
 
-          dreamCruiserGroup.position.x = clampedCar.x;
-          dreamCruiserGroup.position.z = clampedCar.z;
+          dreamCruiserGroup.position.x = safeCar.x;
+          dreamCruiserGroup.position.z = safeCar.z;
           dreamCruiserGroup.position.y =
-            getBridgeSurfaceElevation(clampedCar.x, clampedCar.z) + 0.05;
+            getBridgeSurfaceElevation(safeCar.x, safeCar.z) + 0.05;
 
           const yawDiff = normalizeAngle(steerInputAngle - dreamCruiserGroup.rotation.y);
           dreamCruiserGroup.rotation.y += yawDiff * (1 - Math.exp(-8.5 * dt));
@@ -8299,77 +8939,220 @@ export const CityViewport3D: React.FC<CityViewport3DProps> = ({
           carSteerAngle = THREE.MathUtils.lerp(carSteerAngle, 0, 1 - Math.exp(-8 * dt));
           if (carCurrentSpeed > 0.08) {
             const stepMove = carCurrentSpeed * dt;
-            const clampedCar = clampToWalkableWorld(
+            const safeCar = applyCarWorldBoundsAndObstacles(
               dreamCruiserGroup.position.x + Math.sin(dreamCruiserGroup.rotation.y) * stepMove,
               dreamCruiserGroup.position.z + Math.cos(dreamCruiserGroup.rotation.y) * stepMove
             );
-            dreamCruiserGroup.position.x = clampedCar.x;
-            dreamCruiserGroup.position.z = clampedCar.z;
+            dreamCruiserGroup.position.x = safeCar.x;
+            dreamCruiserGroup.position.z = safeCar.z;
+            dreamCruiserGroup.position.y =
+              getBridgeSurfaceElevation(safeCar.x, safeCar.z) + 0.05;
+          }
+        }
+      } else if (isAutopilotDriving) {
+        // STAGE 2 AUTOPILOT: Follow Stage 1 GPS Route Waypoints with Corner Slowdown,
+        // Red Traffic Light Compliance, Pedestrian/Bus Avoidance & Road Obstacle Safety!
+        const gpsRoute = activeGpsRouteRef.current;
+        if (!gpsRoute || gpsRoute.vehicleUnavailableReason || gpsRoute.waypoints.length === 0) {
+          callbacksRef.current.onStopCarAutopilot?.('user_stopped');
+          setIsCyberCarMoving(false);
+          isCyberCarMovingRef.current = false;
+          carCurrentSpeed = 0;
+        } else {
+          if (!isCyberCarMovingRef.current) {
+            setIsCyberCarMoving(true);
+            isCyberCarMovingRef.current = true;
+            setCyberCarDoorsOpen(false);
+            cyberCarDoorsOpenRef.current = false;
+          }
+
+          if (wState.autopilotToken !== gpsRoute.calculatedAtMs) {
+            wState.autopilotToken = gpsRoute.calculatedAtMs;
+            wState.autopilotCursor = gpsRoute.waypoints.length > 1 ? 1 : 0;
+            wState.stuckCheckTimer = 0;
+            wState.stuckLastX = dreamCruiserGroup.position.x;
+            wState.stuckLastZ = dreamCruiserGroup.position.z;
+          }
+
+          let cursor = Math.min(
+            wState.autopilotCursor ?? 0,
+            gpsRoute.waypoints.length - 1
+          );
+          const cx = dreamCruiserGroup.position.x;
+          const cz = dreamCruiserGroup.position.z;
+
+          // Advance through intermediate waypoints smoothly before reaching the end
+          while (cursor < gpsRoute.waypoints.length - 1) {
+            const wp = gpsRoute.waypoints[cursor];
+            if (Math.hypot(wp.x - cx, wp.z - cz) < 2.25) {
+              cursor += 1;
+            } else {
+              break;
+            }
+          }
+          wState.autopilotCursor = cursor;
+
+          const targetWp = gpsRoute.waypoints[cursor];
+          const carDx = targetWp.x - cx;
+          const carDz = targetWp.z - cz;
+          const carDist = Math.hypot(carDx, carDz);
+          const isFinalWp = cursor >= gpsRoute.waypoints.length - 1;
+
+          if (isFinalWp && carDist <= 2.35) {
+            // Arrived safely near destination -> park smoothly!
+            carCurrentSpeed = 0;
+            carSteerAngle = 0;
+            setIsCyberCarMoving(false);
+            isCyberCarMovingRef.current = false;
+            callbacksRef.current.onStopCarAutopilot?.('arrived');
+            setCyberCarDestLabel(`Arrived at ${gpsRoute.destination.shortName}`);
+            setCyberCarTelemetry({ speedKmh: 0, gear: 'P', trafficLightWait: false });
+          } else {
+            const baseDirX = carDx / Math.max(0.001, carDist);
+            const baseDirZ = carDz / Math.max(0.001, carDist);
+            const desiredBaseYaw = Math.atan2(baseDirX, baseDirZ);
+            const baseYawDiff = normalizeAngle(desiredBaseYaw - dreamCruiserGroup.rotation.y);
+
+            // 1) Road-type & curvature target speed
+            let desiredCruiseSpeed = computeAutopilotTargetSpeed({
+              x: cx,
+              z: cz,
+              waypoints: gpsRoute.waypoints,
+              waypointCursor: cursor,
+              headingYawDiffRad: baseYawDiff,
+            });
+
+            // 2) Red Traffic Light compliance
+            carWaitingAtTrafficLight = shouldVehicleStopForTrafficLight(cx, cz, baseDirX, baseDirZ);
+            if (carWaitingAtTrafficLight) {
+              desiredCruiseSpeed = 0;
+            }
+
+            // 3) Dynamic Entity Avoidance: Bus & Pedestrians ahead in lane
+            let lateralAvoidBias = 0;
+            let entityYieldHold = false;
+
+            const busDx = busGroup.position.x - cx;
+            const busDz = busGroup.position.z - cz;
+            const busForward = busDx * baseDirX + busDz * baseDirZ;
+            const busSide = busDx * -baseDirZ + busDz * baseDirX;
+            if (busForward > 0.5 && busForward < 11.0 && Math.abs(busSide) < 3.1) {
+              if (busForward < 6.0) {
+                desiredCruiseSpeed = 0;
+                entityYieldHold = true;
+              } else {
+                desiredCruiseSpeed = Math.min(desiredCruiseSpeed, (busForward - 5.5) * 1.35);
+                if (Math.abs(busSide) < 2.2) {
+                  lateralAvoidBias += busSide >= 0 ? -0.32 : 0.32;
+                }
+              }
+            }
+
+            const chars = charactersRef.current;
+            for (let ci = 0; ci < chars.length; ci++) {
+              const ch = chars[ci];
+              if (ch.isInsideHouse || busPassengersRef.current.includes(ch.id)) continue;
+              const liveRig = aiRigs[ch.id];
+              const px = liveRig ? liveRig.group.position.x : ch.currentPosition.x;
+              const pz = liveRig ? liveRig.group.position.z : ch.currentPosition.z;
+              const pDx = px - cx;
+              const pDz = pz - cz;
+              const pFwd = pDx * baseDirX + pDz * baseDirZ;
+              const pSide = pDx * -baseDirZ + pDz * baseDirX;
+              if (pFwd > 0.3 && pFwd < 7.0 && Math.abs(pSide) < 2.1) {
+                if (pFwd < 3.8 && Math.abs(pSide) < 1.35) {
+                  desiredCruiseSpeed = 0;
+                  entityYieldHold = true;
+                } else {
+                  desiredCruiseSpeed = Math.min(desiredCruiseSpeed, 3.4);
+                  lateralAvoidBias += pSide >= 0 ? -0.26 : 0.26;
+                }
+              }
+            }
+
+            lateralAvoidBias = THREE.MathUtils.clamp(lateralAvoidBias, -0.45, 0.45);
+            const rightNormalX = -baseDirZ;
+            const rightNormalZ = baseDirX;
+            const steerDirX = baseDirX + rightNormalX * lateralAvoidBias;
+            const steerDirZ = baseDirZ + rightNormalZ * lateralAvoidBias;
+            const steerMag = Math.hypot(steerDirX, steerDirZ) || 1;
+            const dirX = steerDirX / steerMag;
+            const dirZ = steerDirZ / steerMag;
+
+            const isDecelerating = desiredCruiseSpeed < carCurrentSpeed;
+            carCurrentSpeed = THREE.MathUtils.lerp(
+              carCurrentSpeed,
+              desiredCruiseSpeed,
+              1 - Math.exp((isDecelerating ? -8.5 : -4.6) * dt)
+            );
+
+            const stepMove = Math.min(carDist, Math.max(0, carCurrentSpeed) * dt);
+            const rawNextX = cx + dirX * stepMove;
+            const rawNextZ = cz + dirZ * stepMove;
+            let safeCar = applyCarWorldBoundsAndObstacles(rawNextX, rawNextZ);
+
+            // Stuck recovery guard: if unobstructed yet barely moving, guide gently back to nearest road centerline
+            if (!carWaitingAtTrafficLight && !entityYieldHold && desiredCruiseSpeed > 2.4) {
+              wState.stuckCheckTimer = (wState.stuckCheckTimer ?? 0) + dt;
+              if ((wState.stuckCheckTimer ?? 0) >= 1.1) {
+                const movedOverWindow = Math.hypot(
+                  safeCar.x - (wState.stuckLastX ?? cx),
+                  safeCar.z - (wState.stuckLastZ ?? cz)
+                );
+                if (movedOverWindow < 0.25) {
+                  const roadProj = findNearestRoadProjection(safeCar.x, safeCar.z, {
+                    vehicleOnly: true,
+                  });
+                  if (roadProj && roadProj.distFromPoint > 0.3) {
+                    const rx = roadProj.projX - safeCar.x;
+                    const rz = roadProj.projZ - safeCar.z;
+                    const rLen = Math.hypot(rx, rz) || 1;
+                    safeCar = applyCarWorldBoundsAndObstacles(
+                      safeCar.x + (rx / rLen) * Math.min(1.5, rLen),
+                      safeCar.z + (rz / rLen) * Math.min(1.5, rLen)
+                    );
+                  }
+                }
+                wState.stuckCheckTimer = 0;
+                wState.stuckLastX = safeCar.x;
+                wState.stuckLastZ = safeCar.z;
+              }
+            } else {
+              wState.stuckCheckTimer = 0;
+              wState.stuckLastX = safeCar.x;
+              wState.stuckLastZ = safeCar.z;
+            }
+
+            dreamCruiserGroup.position.x = safeCar.x;
+            dreamCruiserGroup.position.z = safeCar.z;
+            dreamCruiserGroup.position.y =
+              getBridgeSurfaceElevation(safeCar.x, safeCar.z) + 0.05;
+
+            const desiredCarYaw = Math.atan2(dirX, dirZ);
+            const yawDiff = normalizeAngle(desiredCarYaw - dreamCruiserGroup.rotation.y);
+            if (carCurrentSpeed > 0.2) {
+              dreamCruiserGroup.rotation.y += yawDiff * (1 - Math.exp(-7.8 * dt));
+            }
+            carSteerAngle = THREE.MathUtils.lerp(
+              carSteerAngle,
+              THREE.MathUtils.clamp(yawDiff * 0.72, -0.46, 0.46),
+              1 - Math.exp(-9 * dt)
+            );
+            carRoll = THREE.MathUtils.lerp(
+              carRoll,
+              THREE.MathUtils.clamp(-yawDiff * 0.14, -0.08, 0.08),
+              1 - Math.exp(-8 * dt)
+            );
           }
         }
       } else {
-        // Player is Seated Inside + Move Button ON + Auto-Cruise Mode (Whole-Map Grand Tour or Destination)
-        let targetWp: [number, number] = carHighwayWaypoints[carWaypointIndex];
-        const customDest = cyberCarTargetPointRef.current;
-
-        if (customDest) {
-          const cx = dreamCruiserGroup.position.x;
-          const cz = dreamCruiserGroup.position.z;
-          // Routing to Konoha (z < -100) via the Extended 750m Northern Shinobi Highway (x = 0)
-          if (customDest[1] < -100) {
-            if (cx > 55) {
-              // First cross Golden Horizon Bridge back to Visions City
-              targetWp = Math.abs(cz) > 3.2 ? [140, -1.65] : [10.5, -1.65];
-            } else if (cz > -38 && Math.abs(cx) > 3.5) {
-              // Align with North Avenue entrance at (0, -38.5)
-              targetWp = [0, -38.5];
-            } else if (cz > -792) {
-              // Cruise straight north along the 750m scenic Shinobi Highway through the Great Gate!
-              targetWp = [0, -796];
-            } else {
-              targetWp = customDest;
-            }
-          } else if (cz < -52 && customDest[1] >= -52) {
-            // Returning South from Konoha / Shinobi Highway to Visions City or City 2
-            if (cz < -792 && Math.abs(cx) > 4.5) {
-              targetWp = [0, -794];
-            } else {
-              targetWp = [0, -36];
-            }
-          } else if (cx < 56 && customDest[0] > 62 && Math.abs(cz) > 3.2) {
-            targetWp = [56, 1.65];
-          } else if (cx >= 54 && cx < 138 && customDest[0] > 140) {
-            targetWp = [142, 1.65];
-          } else if (cx > 140 && customDest[0] < 134 && Math.abs(cz) > 3.2) {
-            targetWp = [140, -1.65];
-          } else if (cx <= 142 && cx > 58 && customDest[0] < 54) {
-            targetWp = [54, -1.65];
-          } else {
-            targetWp = customDest;
-          }
-        }
-
+        // Fallback Grand Tour loop if Drive pressed in grand_tour mode
+        const targetWp: [number, number] = carHighwayWaypoints[carWaypointIndex];
         const carDx = targetWp[0] - dreamCruiserGroup.position.x;
         const carDz = targetWp[1] - dreamCruiserGroup.position.z;
         const carDist = Math.hypot(carDx, carDz);
-
         if (carDist < 1.8) {
-          if (customDest) {
-            const distToFinal = Math.hypot(
-              customDest[0] - dreamCruiserGroup.position.x,
-              customDest[1] - dreamCruiserGroup.position.z
-            );
-            if (distToFinal < 2.2) {
-              // Arrived at chosen destination -> automatically park & stop the car!
-              cyberCarTargetPointRef.current = null;
-              setIsCyberCarMoving(false);
-              isCyberCarMovingRef.current = false;
-              carCurrentSpeed = 0;
-              setCyberCarDestLabel('Arrived & Parked — Press Move to Drive Again!');
-            }
-          } else {
-            carWaypointIndex = (carWaypointIndex + 1) % carHighwayWaypoints.length;
-          }
+          carWaypointIndex = (carWaypointIndex + 1) % carHighwayWaypoints.length;
         } else {
           const dirX = carDx / carDist;
           const dirZ = carDz / carDist;
@@ -8379,33 +9162,22 @@ export const CityViewport3D: React.FC<CityViewport3DProps> = ({
             dirX,
             dirZ
           );
-
           const isBridgeSpan =
             dreamCruiserGroup.position.x > 52 && dreamCruiserGroup.position.x < 144;
-          const isShinobiHighway = dreamCruiserGroup.position.z < -42;
-          const desiredCruiseSpeed = carWaitingAtTrafficLight
-            ? 0
-            : isShinobiHighway
-            ? 24.5
-            : isBridgeSpan
-            ? 15.2
-            : 11.4;
-
+          const desiredCruiseSpeed = carWaitingAtTrafficLight ? 0 : isBridgeSpan ? 15.2 : 11.4;
           carCurrentSpeed = THREE.MathUtils.lerp(
             carCurrentSpeed,
             desiredCruiseSpeed,
             1 - Math.exp((carWaitingAtTrafficLight ? -8.5 : -5.0) * dt)
           );
-
           const stepMove = Math.min(carDist, carCurrentSpeed * dt);
-          dreamCruiserGroup.position.x += dirX * stepMove;
-          dreamCruiserGroup.position.z += dirZ * stepMove;
-          dreamCruiserGroup.position.y =
-            getBridgeSurfaceElevation(
-              dreamCruiserGroup.position.x,
-              dreamCruiserGroup.position.z
-            ) + 0.05;
-
+          const safeCar = applyCarWorldBoundsAndObstacles(
+            dreamCruiserGroup.position.x + dirX * stepMove,
+            dreamCruiserGroup.position.z + dirZ * stepMove
+          );
+          dreamCruiserGroup.position.x = safeCar.x;
+          dreamCruiserGroup.position.z = safeCar.z;
+          dreamCruiserGroup.position.y = getBridgeSurfaceElevation(safeCar.x, safeCar.z) + 0.05;
           const desiredCarYaw = Math.atan2(dirX, dirZ);
           const yawDiff = normalizeAngle(desiredCarYaw - dreamCruiserGroup.rotation.y);
           if (carCurrentSpeed > 0.25) {
@@ -8841,7 +9613,8 @@ export const CityViewport3D: React.FC<CityViewport3DProps> = ({
           const stepMove = busCurrentSpeed * dt;
           const nextBus = clampToWalkableWorld(
             busGroup.position.x + Math.sin(steerInputAngle) * stepMove,
-            busGroup.position.z + Math.cos(steerInputAngle) * stepMove
+            busGroup.position.z + Math.cos(steerInputAngle) * stepMove,
+            0.95
           );
           busGroup.position.x = nextBus.x;
           busGroup.position.z = nextBus.z;
@@ -8870,7 +9643,7 @@ export const CityViewport3D: React.FC<CityViewport3DProps> = ({
           busSteeringWheel.rotation.z = THREE.MathUtils.lerp(busSteeringWheel.rotation.z, 0, 0.12);
         }
       } else {
-        // Case 4: Autonomous Inter-City Bus Route Loop (Obeys Red 3D Traffic Lights 🚦⛔!)
+        // Case 4: Autonomous Inter-City Bus Route Loop (3 Cities + Expressway, Obeys Red 3D Traffic Lights!)
         busDoorOpenProgress = THREE.MathUtils.lerp(
           busDoorOpenProgress,
           0,
@@ -8890,20 +9663,41 @@ export const CityViewport3D: React.FC<CityViewport3DProps> = ({
             dirZ
           );
 
-          const isBridgeSegment = busGroup.position.x > 52 && busGroup.position.x < 144;
-          const isApproachingStop = Boolean(matchingBusStop && busDist < 9.5);
-          const targetBusSpeed = busWaitingAtTrafficLight
-            ? 0
-            : isApproachingStop
-            ? THREE.MathUtils.clamp((busDist / 9.5) * 6.5, 1.4, 6.5)
+          // Yield cleanly if Cyber-Valkyrie GT is stopped ahead in the bus's lane
+          const carDxToBus = dreamCruiserGroup.position.x - busGroup.position.x;
+          const carDzToBus = dreamCruiserGroup.position.z - busGroup.position.z;
+          const carAheadBus = carDxToBus * dirX + carDzToBus * dirZ;
+          const carSideBus = Math.abs(carDxToBus * -dirZ + carDzToBus * dirX);
+          const busYieldToCar = carAheadBus > 0.8 && carAheadBus < 7.2 && carSideBus < 2.6;
+
+          const bx = busGroup.position.x;
+          const bz = busGroup.position.z;
+          const isBridgeSegment = bx > 52 && bx < 144 && Math.abs(bz) < 8;
+          const isExpresswayOrSkybridge =
+            (bz < -45 && bz > -780 && Math.abs(bx) < 12) ||
+            (bz < -20 && bz > -718 && bx > 6 && bx < 194);
+          const isApproachingStop = Boolean(matchingBusStop && busDist < 11.5);
+          const desiredBusYaw = Math.atan2(dirX, dirZ);
+          const busYawDiff = normalizeAngle(desiredBusYaw - busGroup.rotation.y);
+          const cornerSlowdown = Math.abs(busYawDiff) > 0.35 ? 0.65 : 1.0;
+
+          const baseBusSpeed = isExpresswayOrSkybridge
+            ? 14.5
             : isBridgeSegment
-            ? 8.8
-            : 6.4;
+            ? 10.6
+            : 6.6;
+
+          const targetBusSpeed =
+            busWaitingAtTrafficLight || busYieldToCar
+              ? 0
+              : isApproachingStop
+              ? THREE.MathUtils.clamp((busDist / 11.5) * 6.8, 1.5, 6.8)
+              : baseBusSpeed * cornerSlowdown;
 
           busCurrentSpeed = THREE.MathUtils.lerp(
             busCurrentSpeed,
             targetBusSpeed,
-            1 - Math.exp((busWaitingAtTrafficLight ? -7.5 : -4.2) * dt)
+            1 - Math.exp((busWaitingAtTrafficLight || busYieldToCar ? -7.5 : -4.2) * dt)
           );
           const stepMove = Math.min(busDist, busCurrentSpeed * dt);
 
@@ -8912,10 +9706,8 @@ export const CityViewport3D: React.FC<CityViewport3DProps> = ({
           busGroup.position.y =
             getBridgeSurfaceElevation(busGroup.position.x, busGroup.position.z) + 0.04;
 
-          const desiredBusYaw = Math.atan2(dirX, dirZ);
-          const busYawDiff = normalizeAngle(desiredBusYaw - busGroup.rotation.y);
           if (busCurrentSpeed > 0.2) {
-            busGroup.rotation.y += busYawDiff * (1 - Math.exp(-5.2 * dt));
+            busGroup.rotation.y += busYawDiff * (1 - Math.exp(-5.4 * dt));
           }
 
           // Steer front coach steering knuckles & interior driver steering wheel cleanly without wheel wobble!
@@ -9399,11 +10191,32 @@ export const CityViewport3D: React.FC<CityViewport3DProps> = ({
           busZ: busGroup.position.z,
         });
         callbacksRef.current.onPlayerPositionChange(
-          { x: Number(playerState.x.toFixed(2)), z: Number(playerState.z.toFixed(2)) },
+          {
+            x: Number(playerState.x.toFixed(2)),
+            z: Number(playerState.z.toFixed(2)),
+            rotationY: Number(playerState.rotationY.toFixed(3)),
+          },
           closestCharId
         );
+        callbacksRef.current.onVehiclePositionsChange?.({
+          car: {
+            x: Number(dreamCruiserGroup.position.x.toFixed(2)),
+            z: Number(dreamCruiserGroup.position.z.toFixed(2)),
+            rotationY: Number(dreamCruiserGroup.rotation.y.toFixed(3)),
+            speedKmh: Math.round(carCurrentSpeed * 6.8),
+            isMoving: carCurrentSpeed > 0.3,
+          },
+          bus: {
+            x: Number(busGroup.position.x.toFixed(2)),
+            z: Number(busGroup.position.z.toFixed(2)),
+            rotationY: Number(busGroup.rotation.y.toFixed(3)),
+            speedKmh: Math.round(busCurrentSpeed * 6.8),
+            isMoving: busCurrentSpeed > 0.3,
+          },
+        });
         callbacksRef.current.onBusStatusUpdate?.({
           ...busUiStatusRef.current,
+          speedKmh: Math.round(busCurrentSpeed * 6.8),
           isEngineOn: isBusEngineOnRef.current,
           isParked: isBusParkedRef.current,
           driveMode: busDriveModeRef.current,
@@ -9529,6 +10342,18 @@ export const CityViewport3D: React.FC<CityViewport3DProps> = ({
       domEl.removeEventListener('pointerup', onPointerUp);
       domEl.removeEventListener('pointercancel', onPointerUp);
       domEl.removeEventListener('wheel', onWheel);
+      puddleAlphaTex.dispose();
+      puddleRippleNormalTex.dispose();
+      cloudCanopyTex.dispose();
+      puddleGeo.dispose();
+      puddleMat.dispose();
+      rainGeo.dispose();
+      rainMat.dispose();
+      splashGeo.dispose();
+      splashMat.dispose();
+      cloudCanopyMat.dispose();
+      cloudExtraMat.dispose();
+      sharedCloudPuffGeo.dispose();
       renderer.dispose();
     };
   }, []);
@@ -9599,32 +10424,93 @@ export const CityViewport3D: React.FC<CityViewport3DProps> = ({
       {/* 4. In-Car Controls (when seated inside supercar) */}
       {isRidingCyberCar && (
         <div className="fixed bottom-6 right-6 z-20 pointer-events-auto flex flex-col items-end gap-2">
+          {/* Active Autopilot Destination & Remaining Distance Pill */}
+          {isCarAutopilotActive && activeGpsRoute && (
+            <div className="px-3.5 py-2 rounded-2xl bg-slate-950/92 backdrop-blur-md border border-emerald-400/45 text-white text-xs shadow-xl flex items-center gap-2.5 max-w-[300px]">
+              <span className="text-emerald-300 font-bold shrink-0">AUTOPILOT</span>
+              <span className="text-slate-400">·</span>
+              <span className="truncate font-semibold">{activeGpsRoute.destination.shortName}</span>
+              <span className="text-sky-300 font-bold tabular-nums shrink-0">
+                {formatDistanceMeters(activeGpsRoute.remainingDistanceMeters)}
+              </span>
+            </div>
+          )}
+
+          {/* Live Car Telemetry Pill (Static status indicator, tabular numbers) */}
           <div className="px-3.5 py-1.5 rounded-full bg-slate-950/90 backdrop-blur-md border border-cyan-500/30 text-white text-xs font-semibold flex items-center gap-2 shadow-lg">
-            <span className="w-2 h-2 rounded-full bg-cyan-400 animate-pulse" />
-            <span>🏎️ {cyberCarTelemetry.speedKmh} km/h</span>
+            <span
+              className={`w-2 h-2 rounded-full ${
+                cyberCarTelemetry.trafficLightWait
+                  ? 'bg-rose-400'
+                  : isCarAutopilotActive
+                  ? 'bg-emerald-400'
+                  : 'bg-cyan-400'
+              }`}
+            />
+            <span className="tabular-nums">{cyberCarTelemetry.speedKmh} km/h</span>
             <span className="text-slate-400">·</span>
             <span className="text-cyan-300">Gear {cyberCarTelemetry.gear}</span>
+            {cyberCarTelemetry.trafficLightWait && (
+              <>
+                <span className="text-slate-400">·</span>
+                <span className="text-rose-300">Red Light</span>
+              </>
+            )}
           </div>
-          <div className="flex items-center gap-2">
-            <button
-              type="button"
-              onClick={() => toggleCyberCarMoveRef.current?.()}
-              className={`h-11 px-4 rounded-full font-semibold text-xs sm:text-sm backdrop-blur-md border shadow-xl flex items-center gap-1.5 active:scale-95 transition ${
-                isCyberCarMoving
-                  ? 'bg-rose-950/90 hover:bg-rose-900 text-white border-rose-500/40'
-                  : 'bg-emerald-950/90 hover:bg-emerald-900 text-white border-emerald-500/40'
-              }`}
-              aria-label={isCyberCarMoving ? 'Stop Car' : 'Drive Car'}
-            >
-              <span>{isCyberCarMoving ? '⏹️ Stop' : '▶️ Drive'}</span>
-            </button>
+
+          <div className="flex flex-wrap items-center justify-end gap-2">
+            {/* STOP AUTOPILOT button visible at all times while Autopilot is active */}
+            {isCarAutopilotActive ? (
+              <button
+                type="button"
+                onClick={() => onStopCarAutopilot?.('user_stopped')}
+                className="min-h-[44px] px-4 rounded-full bg-rose-950/95 hover:bg-rose-900 text-white font-bold text-xs sm:text-sm backdrop-blur-md border border-rose-400/50 shadow-xl flex items-center gap-1.5 active:scale-95 transition"
+                aria-label="Stop Autopilot"
+              >
+                <span>STOP AUTOPILOT</span>
+              </button>
+            ) : activeGpsRoute && !activeGpsRoute.vehicleUnavailableReason ? (
+              <button
+                type="button"
+                onClick={() => onStartCarAutopilot?.()}
+                className="min-h-[44px] px-4 rounded-full bg-emerald-950/95 hover:bg-emerald-900 text-white font-bold text-xs sm:text-sm backdrop-blur-md border border-emerald-400/50 shadow-xl flex items-center gap-1.5 active:scale-95 transition"
+                aria-label="Start Autopilot"
+              >
+                <span>START AUTOPILOT</span>
+              </button>
+            ) : (
+              <button
+                type="button"
+                onClick={() => onOpenWorldMap?.()}
+                className="min-h-[44px] px-4 rounded-full bg-sky-950/90 hover:bg-sky-900 text-sky-100 font-semibold text-xs sm:text-sm backdrop-blur-md border border-sky-400/40 shadow-xl flex items-center gap-1.5 active:scale-95 transition"
+                aria-label="Open Map for Autopilot"
+              >
+                <span>Set Map Route</span>
+              </button>
+            )}
+
+            {!isCarAutopilotActive && (
+              <button
+                type="button"
+                onClick={() => toggleCyberCarMoveRef.current?.()}
+                className={`min-h-[44px] px-4 rounded-full font-semibold text-xs sm:text-sm backdrop-blur-md border shadow-xl flex items-center gap-1.5 active:scale-95 transition ${
+                  isCyberCarMoving
+                    ? 'bg-rose-950/90 hover:bg-rose-900 text-white border-rose-500/40'
+                    : 'bg-emerald-950/90 hover:bg-emerald-900 text-white border-emerald-500/40'
+                }`}
+                aria-label={isCyberCarMoving ? 'Stop Car' : 'Drive Car'}
+              >
+                <span>{isCyberCarMoving ? 'Stop' : 'Drive'}</span>
+              </button>
+            )}
+
             <button
               type="button"
               onClick={() => exitCyberCarActionRef.current?.()}
-              className="h-11 px-4 rounded-full bg-slate-900/90 hover:bg-slate-800 text-white font-semibold text-xs sm:text-sm backdrop-blur-md border border-white/20 shadow-xl flex items-center gap-1.5 active:scale-95 transition"
+              className="min-h-[44px] px-4 rounded-full bg-slate-900/90 hover:bg-slate-800 text-white font-semibold text-xs sm:text-sm backdrop-blur-md border border-white/20 shadow-xl flex items-center gap-1.5 active:scale-95 transition"
               aria-label="Exit Car"
             >
-              <span>🚪 Exit Car</span>
+              <span>Exit Car</span>
             </button>
           </div>
         </div>
@@ -9652,8 +10538,8 @@ export const CityViewport3D: React.FC<CityViewport3DProps> = ({
       {isRidingBus && (
         <div className="fixed bottom-6 right-6 z-20 pointer-events-auto flex flex-col items-end gap-2">
           <div className="px-3.5 py-1.5 rounded-full bg-slate-950/90 backdrop-blur-md border border-amber-500/30 text-white text-xs font-semibold flex items-center gap-2 shadow-lg max-w-[280px]">
-            <span className="w-2 h-2 rounded-full bg-amber-400 animate-pulse" />
-            <span>🚌 {busUiStatus.speedKmh} km/h</span>
+            <span className="w-2 h-2 rounded-full bg-amber-400 shrink-0" />
+            <span className="tabular-nums">🚌 {busUiStatus.speedKmh} km/h</span>
             <span className="text-slate-400">·</span>
             <span className="text-amber-300 truncate">{busUiStatus.stopName}</span>
           </div>

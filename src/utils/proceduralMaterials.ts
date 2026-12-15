@@ -862,3 +862,133 @@ export function createContactAOShadowTexture(): THREE.CanvasTexture {
   const tex = new THREE.CanvasTexture(canvas);
   return tex;
 }
+
+export function createPuddleAlphaTexture(): THREE.CanvasTexture {
+  const canvas = document.createElement('canvas');
+  canvas.width = 256;
+  canvas.height = 256;
+  const ctx = canvas.getContext('2d')!;
+
+  ctx.fillStyle = '#000000';
+  ctx.fillRect(0, 0, 256, 256);
+
+  // Organic multi-lobe rainwater puddle silhouette
+  const lobes: [number, number, number, number][] = [
+    [128, 128, 86, 0.96],
+    [88, 114, 54, 0.88],
+    [164, 138, 56, 0.88],
+    [136, 86, 48, 0.82],
+    [110, 168, 48, 0.82],
+    [172, 102, 34, 0.72],
+    [76, 148, 36, 0.72],
+  ];
+
+  ctx.globalCompositeOperation = 'lighter';
+  for (const [cx, cy, r, strength] of lobes) {
+    const grad = ctx.createRadialGradient(cx, cy, r * 0.25, cx, cy, r);
+    grad.addColorStop(0, `rgba(255, 255, 255, ${strength})`);
+    grad.addColorStop(0.68, `rgba(210, 210, 210, ${strength * 0.72})`);
+    grad.addColorStop(0.9, `rgba(90, 90, 90, ${strength * 0.22})`);
+    grad.addColorStop(1, 'rgba(0, 0, 0, 0)');
+    ctx.fillStyle = grad;
+    ctx.beginPath();
+    ctx.arc(cx, cy, r, 0, Math.PI * 2);
+    ctx.fill();
+  }
+  ctx.globalCompositeOperation = 'source-over';
+
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.needsUpdate = true;
+  return tex;
+}
+
+export function createPuddleRippleNormalTexture(): THREE.CanvasTexture {
+  const size = 256;
+  const canvas = document.createElement('canvas');
+  canvas.width = size;
+  canvas.height = size;
+  const ctx = canvas.getContext('2d')!;
+  const img = ctx.createImageData(size, size);
+  const data = img.data;
+
+  const centers: [number, number, number, number][] = [
+    [0.36, 0.42, 32, 0.36],
+    [0.68, 0.56, 26, 0.3],
+    [0.48, 0.72, 22, 0.25],
+    [0.25, 0.68, 28, 0.22],
+  ];
+
+  for (let y = 0; y < size; y++) {
+    for (let x = 0; x < size; x++) {
+      const u = x / size;
+      const v = y / size;
+      let dx = 0;
+      let dy = 0;
+
+      for (const [cx, cy, freq, amp] of centers) {
+        const du = u - cx;
+        const dv = v - cy;
+        const dist = Math.hypot(du, dv) + 1e-4;
+        if (dist < 0.32) {
+          const fade = Math.max(0, 1 - dist / 0.32);
+          const wave = Math.cos(dist * freq) * amp * fade;
+          dx += (du / dist) * wave;
+          dy += (dv / dist) * wave;
+        }
+      }
+
+      // Subtle wind capillary wave
+      dx += Math.cos(u * Math.PI * 10 + v * 6) * 0.04;
+      dy += Math.sin(v * Math.PI * 8 - u * 4) * 0.04;
+
+      const idx = (y * size + x) * 4;
+      data[idx] = Math.round(Math.max(0, Math.min(255, (dx * 0.5 + 0.5) * 255)));
+      data[idx + 1] = Math.round(Math.max(0, Math.min(255, (dy * 0.5 + 0.5) * 255)));
+      data[idx + 2] = 250;
+      data[idx + 3] = 255;
+    }
+  }
+
+  ctx.putImageData(img, 0, 0);
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.wrapS = THREE.RepeatWrapping;
+  tex.wrapT = THREE.RepeatWrapping;
+  tex.repeat.set(1, 1);
+  return tex;
+}
+
+export function createCloudCanopyTexture(): THREE.CanvasTexture {
+  const size = 256;
+  const canvas = document.createElement('canvas');
+  canvas.width = size;
+  canvas.height = size;
+  const ctx = canvas.getContext('2d')!;
+
+  ctx.clearRect(0, 0, size, size);
+  // Seamless soft billowing overcast strata pattern
+  for (let i = 0; i < 65; i++) {
+    const cx = ((i * 73) % 256);
+    const cy = ((i * 137) % 256);
+    const r = 34 + (i % 5) * 14;
+    const alpha = 0.08 + (i % 3) * 0.04;
+    for (const ox of [-256, 0, 256]) {
+      for (const oy of [-256, 0, 256]) {
+        const grad = ctx.createRadialGradient(cx + ox, cy + oy, 4, cx + ox, cy + oy, r);
+        grad.addColorStop(0, `rgba(255, 255, 255, ${alpha})`);
+        grad.addColorStop(1, 'rgba(255, 255, 255, 0)');
+        ctx.fillStyle = grad;
+        ctx.beginPath();
+        ctx.arc(cx + ox, cy + oy, r, 0, Math.PI * 2);
+        ctx.fill();
+      }
+    }
+  }
+
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.wrapS = THREE.RepeatWrapping;
+  tex.wrapT = THREE.RepeatWrapping;
+  tex.repeat.set(6, 6);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  return tex;
+}
+

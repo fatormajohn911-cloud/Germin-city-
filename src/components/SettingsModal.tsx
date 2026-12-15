@@ -820,7 +820,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                 </div>
                 <p className="text-[11px] text-slate-400">
                   {busStatus.driveMode === 'auto_route'
-                    ? 'Bus loops continuously through Visions City, crosses Golden Horizon Bridge, and loops J-Tech City.'
+                    ? 'Bus loops continuously across Visions City, Golden Horizon Bridge, J-Tech City, Skybridge, Konoha, and Shinobi North Expressway.'
                     : 'Bus pauses at its current location until manually dispatched to a station below.'}
                 </p>
               </div>

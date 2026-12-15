@@ -24,7 +24,7 @@ import {
   WorldMusicStationManager,
 } from './AudioZoneManager';
 import { PlaylistManager } from './PlaylistManager';
-import { BuildingId, TimePhase, WeatherType } from '../types/game';
+import { BuildingId, TimePhase, WeatherIntensity, WeatherType } from '../types/game';
 
 const GLOBAL_SETTINGS_KEY = 'gemini_city_audio_settings_v5';
 const STATION_STORAGE_PREFIX = 'gemini_station_memory_';
@@ -105,6 +105,12 @@ class SingleAudioEngine {
   private stationVolumeGainNode: GainNode | null = null;
   private proximityGainNode: GainNode | null = null;
   private masterGainNode: GainNode | null = null;
+
+  // Lightweight procedural Rain Ambience Nodes
+  private rainSourceNode: AudioBufferSourceNode | null = null;
+  private rainFilterNode: BiquadFilterNode | null = null;
+  private rainGainNode: GainNode | null = null;
+  private rainBuffer: AudioBuffer | null = null;
 
   private isWebAudioInitialized = false;
 
@@ -237,6 +243,89 @@ class SingleAudioEngine {
       right[i] = lpR;
     }
     return impulse;
+  }
+
+  private buildRainAmbienceBuffer(ctx: AudioContext): AudioBuffer {
+    const rate = ctx.sampleRate;
+    const durationSec = 2.0;
+    const length = Math.floor(rate * durationSec);
+    const buf = ctx.createBuffer(2, length, rate);
+    const left = buf.getChannelData(0);
+    const right = buf.getChannelData(1);
+
+    // Gentle pink-like rain hiss with natural droplet sparkle
+    let b0L = 0, b1L = 0, b2L = 0;
+    let b0R = 0, b1R = 0, b2R = 0;
+    for (let i = 0; i < length; i++) {
+      const wL = Math.random() * 2 - 1;
+      const wR = Math.random() * 2 - 1;
+      b0L = 0.99765 * b0L + wL * 0.099046;
+      b1L = 0.963 * b1L + wL * 0.2965164;
+      b2L = 0.57 * b2L + wL * 1.0526913;
+      b0R = 0.99765 * b0R + wR * 0.099046;
+      b1R = 0.963 * b1R + wR * 0.2965164;
+      b2R = 0.57 * b2R + wR * 1.0526913;
+      const dropL = Math.random() < 0.0025 ? (Math.random() - 0.5) * 0.55 : 0;
+      const dropR = Math.random() < 0.0025 ? (Math.random() - 0.5) * 0.55 : 0;
+      left[i] = ((b0L + b1L + b2L + wL * 0.1848) * 0.065) + dropL;
+      right[i] = ((b0R + b1R + b2R + wR * 0.1848) * 0.065) + dropR;
+    }
+    return buf;
+  }
+
+  public updateRainAmbience(params: {
+    weather: WeatherType;
+    intensity: WeatherIntensity;
+    masterVolume: number;
+    muted: boolean;
+    insideVehicle: boolean;
+  }): void {
+    if (!this.ctx || this.ctx.state !== 'running') return;
+    const { weather, intensity, masterVolume, muted, insideVehicle } = params;
+    const now = this.ctx.currentTime;
+
+    if (weather === 'rainy' && !this.rainSourceNode) {
+      try {
+        if (!this.rainBuffer) {
+          this.rainBuffer = this.buildRainAmbienceBuffer(this.ctx);
+        }
+        this.rainSourceNode = this.ctx.createBufferSource();
+        this.rainSourceNode.buffer = this.rainBuffer;
+        this.rainSourceNode.loop = true;
+
+        this.rainFilterNode = this.ctx.createBiquadFilter();
+        this.rainFilterNode.type = 'lowpass';
+        this.rainFilterNode.frequency.value = 1450;
+
+        this.rainGainNode = this.ctx.createGain();
+        this.rainGainNode.gain.value = 0;
+
+        this.rainSourceNode.connect(this.rainFilterNode);
+        this.rainFilterNode.connect(this.rainGainNode);
+        this.rainGainNode.connect(this.ctx.destination);
+        this.rainSourceNode.start();
+      } catch {
+        return;
+      }
+    }
+
+    if (!this.rainGainNode || !this.rainFilterNode) return;
+
+    if (weather !== 'rainy' || muted) {
+      this.rainGainNode.gain.setTargetAtTime(0, now, 0.35);
+      return;
+    }
+
+    const baseLevel =
+      intensity === 'heavy' ? 0.16 : intensity === 'light' ? 0.065 : 0.11;
+    const vehicleAtten = insideVehicle ? 0.42 : 1.0;
+    const targetGain = Math.max(0, Math.min(0.24, baseLevel * masterVolume * vehicleAtten));
+    const targetCutoff =
+      (intensity === 'heavy' ? 2100 : intensity === 'light' ? 1150 : 1550) *
+      (insideVehicle ? 0.65 : 1.0);
+
+    this.rainFilterNode.frequency.setTargetAtTime(targetCutoff, now, 0.25);
+    this.rainGainNode.gain.setTargetAtTime(targetGain, now, 0.45);
   }
 
   /**
@@ -401,6 +490,7 @@ class GameAudioManager {
   private playerCoords = { x: 0, z: 6.2 };
   private activeVehicle: 'cyber_car' | 'bus' | null = null;
   private weather: WeatherType = 'sunny';
+  private weatherIntensity: WeatherIntensity = 'moderate';
   private timePhase: TimePhase = 'morning';
 
   // Global Audio Settings
@@ -441,6 +531,13 @@ class GameAudioManager {
 
     this.bindAudioElementEvents();
     this.startProgressTicker();
+
+    if (typeof window !== 'undefined') {
+      const unlockOnFirstGesture = () => {
+        this.unlockAudio();
+      };
+      window.addEventListener('pointerdown', unlockOnFirstGesture, { once: true, passive: true });
+    }
   }
 
   private bindAudioElementEvents(): void {
@@ -562,6 +659,7 @@ class GameAudioManager {
   public unlockAudio(): boolean {
     const success = this.engine.unlockAndInit();
     this.audioUnlocked = success;
+    this.syncRainAmbience();
     this.notifyListeners();
     return success;
   }
@@ -811,16 +909,32 @@ class GameAudioManager {
     this.updateProximityAudio();
   }
 
+  private syncRainAmbience(): void {
+    this.engine.updateRainAmbience({
+      weather: this.weather,
+      intensity: this.weatherIntensity,
+      masterVolume: this.masterVolume,
+      muted: this.muted,
+      insideVehicle: Boolean(this.activeVehicle),
+    });
+  }
+
   public enterVehicle(vehicle: 'cyber_car' | 'bus'): void {
     this.activeVehicle = vehicle;
+    this.syncRainAmbience();
   }
 
   public exitVehicle(): void {
     this.activeVehicle = null;
+    this.syncRainAmbience();
   }
 
-  public setWeather(weather: WeatherType): void {
+  public setWeather(weather: WeatherType, intensity?: WeatherIntensity): void {
     this.weather = weather;
+    if (intensity) {
+      this.weatherIntensity = intensity;
+    }
+    this.syncRainAmbience();
   }
 
   public setTimeOfDay(timePhase: TimePhase): void {
@@ -830,12 +944,14 @@ class GameAudioManager {
   public setMasterVolume(v: number): void {
     this.masterVolume = Math.max(0, Math.min(1, v));
     this.updateProximityAudio();
+    this.syncRainAmbience();
     this.notifyListeners();
   }
 
   public toggleMute(): void {
     this.muted = !this.muted;
     this.updateProximityAudio();
+    this.syncRainAmbience();
     this.notifyListeners();
   }
 

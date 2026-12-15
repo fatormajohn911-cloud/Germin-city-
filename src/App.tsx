@@ -28,8 +28,18 @@ import {
 import { CityViewport3D } from './components/CityViewport3D';
 import { VirtualJoystick } from './components/VirtualJoystick';
 import { SettingsModal } from './components/SettingsModal';
+import { MinimapButton } from './components/MinimapButton';
+import { WorldMapModal } from './components/WorldMapModal';
 import { AudioManager, useAudioManager } from './audio/AudioManager';
 import { resolveApiUrl, safeApiFetchJson } from './utils/apiClient';
+import {
+  calculateGpsRoute,
+  GpsRoute,
+  updateLiveRouteProgress,
+  VehicleMarkerPose,
+  WorldDestination,
+  WorldPoint2D,
+} from './utils/worldMapNavigation';
 import { Settings } from 'lucide-react';
 
 const STORAGE_KEY = 'gemini_city_living_world_v3';
@@ -618,24 +628,209 @@ export default function App() {
     return () => clearInterval(tickInterval);
   }, []);
 
+  const [isWorldMapOpen, setIsWorldMapOpen] = useState(false);
+  const [playerWorldPos, setPlayerWorldPos] = useState<WorldPoint2D>({ x: 0, z: 6.2 });
+  const [playerHeadingRad, setPlayerHeadingRad] = useState<number>(Math.PI);
+  const [activeGpsRoute, setActiveGpsRoute] = useState<GpsRoute | null>(null);
+  const [arrivalToastName, setArrivalToastName] = useState<string | null>(null);
+  const [isRidingCar, setIsRidingCar] = useState(false);
+  const [isCarAutopilotActive, setIsCarAutopilotActive] = useState(false);
+  const [carPose, setCarPose] = useState<VehicleMarkerPose | null>({
+    x: 10.5,
+    z: 5.2,
+    rotationY: 0,
+    speedKmh: 0,
+    isMoving: false,
+  });
+  const [busPose, setBusPose] = useState<VehicleMarkerPose | null>({
+    x: -10.5,
+    z: -4.0,
+    rotationY: Math.PI,
+    speedKmh: 0,
+    isMoving: false,
+  });
+
+  const playerPoseRef = useRef<{ x: number; z: number; rotationY: number }>({
+    x: 0,
+    z: 6.2,
+    rotationY: Math.PI,
+  });
+  const activeRouteRef = useRef<GpsRoute | null>(null);
+  const isRidingCarRef = useRef(false);
+  const isCarAutopilotActiveRef = useRef(false);
+  const lastRecalcMsRef = useRef<number>(0);
+  const arrivalTimerRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    activeRouteRef.current = activeGpsRoute;
+  }, [activeGpsRoute]);
+
+  useEffect(() => {
+    return () => {
+      if (arrivalTimerRef.current !== null) {
+        window.clearTimeout(arrivalTimerRef.current);
+      }
+    };
+  }, []);
+
+  const showArrivalBanner = useCallback((name: string) => {
+    setArrivalToastName(name);
+    if (arrivalTimerRef.current !== null) {
+      window.clearTimeout(arrivalTimerRef.current);
+    }
+    arrivalTimerRef.current = window.setTimeout(() => {
+      setArrivalToastName(null);
+    }, 4500);
+  }, []);
+
+  const handleSelectGpsDestination = useCallback((destination: WorldDestination) => {
+    const pose = playerPoseRef.current;
+    const nextRoute = calculateGpsRoute(
+      { x: pose.x, z: pose.z },
+      destination,
+      {
+        playerHeadingRad: pose.rotationY,
+        mode: isRidingCarRef.current ? 'vehicle' : 'pedestrian',
+      }
+    );
+    if (nextRoute.vehicleUnavailableReason && isCarAutopilotActiveRef.current) {
+      isCarAutopilotActiveRef.current = false;
+      setIsCarAutopilotActive(false);
+    }
+    lastRecalcMsRef.current = Date.now();
+    activeRouteRef.current = nextRoute;
+    setActiveGpsRoute(nextRoute);
+    setArrivalToastName(null);
+  }, []);
+
+  const handleClearGpsRoute = useCallback(() => {
+    isCarAutopilotActiveRef.current = false;
+    setIsCarAutopilotActive(false);
+    activeRouteRef.current = null;
+    setActiveGpsRoute(null);
+  }, []);
+
+  const handleCarRidingChange = useCallback((riding: boolean) => {
+    isRidingCarRef.current = riding;
+    setIsRidingCar(riding);
+    if (!riding && isCarAutopilotActiveRef.current) {
+      isCarAutopilotActiveRef.current = false;
+      setIsCarAutopilotActive(false);
+    }
+    const currRoute = activeRouteRef.current;
+    if (currRoute) {
+      const pose = playerPoseRef.current;
+      const recalculated = calculateGpsRoute(
+        { x: pose.x, z: pose.z },
+        currRoute.destination,
+        {
+          playerHeadingRad: pose.rotationY,
+          mode: riding ? 'vehicle' : 'pedestrian',
+        }
+      );
+      lastRecalcMsRef.current = Date.now();
+      activeRouteRef.current = recalculated;
+      setActiveGpsRoute(recalculated);
+    }
+  }, []);
+
+  const handleStartCarAutopilot = useCallback(() => {
+    const currRoute = activeRouteRef.current;
+    if (
+      !isRidingCarRef.current ||
+      !currRoute ||
+      currRoute.vehicleUnavailableReason ||
+      currRoute.waypoints.length < 2
+    ) {
+      return;
+    }
+    isCarAutopilotActiveRef.current = true;
+    setIsCarAutopilotActive(true);
+  }, []);
+
+  const handleStopCarAutopilot = useCallback(
+    (reason?: 'manual_override' | 'user_stopped' | 'arrived' | 'exited') => {
+      if (isCarAutopilotActiveRef.current) {
+        isCarAutopilotActiveRef.current = false;
+        setIsCarAutopilotActive(false);
+      }
+      if (reason === 'arrived') {
+        const currRoute = activeRouteRef.current;
+        if (currRoute) {
+          activeRouteRef.current = null;
+          setActiveGpsRoute(null);
+          showArrivalBanner(currRoute.destination.shortName);
+        }
+      }
+    },
+    [showArrivalBanner]
+  );
+
+  const handleVehiclePositionsChange = useCallback(
+    (vehicles: { car: VehicleMarkerPose; bus: VehicleMarkerPose }) => {
+      setCarPose(vehicles.car);
+      setBusPose(vehicles.bus);
+    },
+    []
+  );
+
   const handlePlayerPositionChange = useCallback(
-    (pos: { x: number; z: number }, closestCharId: string | null) => {
+    (pos: { x: number; z: number; rotationY?: number }, closestCharId: string | null) => {
       setNearbyCharacterId(closestCharId);
       setPlayerSittingSpot((currSit) => {
         if (!currSit) return null;
         const d = Math.hypot(pos.x - currSit.x, pos.z - currSit.z);
         return d > 2.2 ? null : currSit;
       });
+
+      const nextRot =
+        typeof pos.rotationY === 'number' ? pos.rotationY : playerPoseRef.current.rotationY;
+      const movedDist = Math.hypot(
+        pos.x - playerPoseRef.current.x,
+        pos.z - playerPoseRef.current.z
+      );
+      let rotDelta = Math.abs(nextRot - playerPoseRef.current.rotationY);
+      if (rotDelta > Math.PI) rotDelta = Math.PI * 2 - rotDelta;
+
+      if (movedDist >= 0.2 || rotDelta >= 0.04) {
+        playerPoseRef.current = { x: pos.x, z: pos.z, rotationY: nextRot };
+        setPlayerWorldPos({ x: pos.x, z: pos.z });
+        setPlayerHeadingRad(nextRot);
+
+        const currRoute = activeRouteRef.current;
+        if (currRoute) {
+          const update = updateLiveRouteProgress(currRoute, { x: pos.x, z: pos.z }, nextRot);
+          if (update.arrived) {
+            if (isCarAutopilotActiveRef.current) {
+              isCarAutopilotActiveRef.current = false;
+              setIsCarAutopilotActive(false);
+            }
+            activeRouteRef.current = null;
+            setActiveGpsRoute(null);
+            showArrivalBanner(currRoute.destination.shortName);
+          } else if (update.needsRecalculation) {
+            const nowMs = Date.now();
+            if (nowMs - lastRecalcMsRef.current >= 750) {
+              lastRecalcMsRef.current = nowMs;
+              activeRouteRef.current = update.route;
+              setActiveGpsRoute(update.route);
+            }
+          } else {
+            activeRouteRef.current = update.route;
+            setActiveGpsRoute(update.route);
+          }
+        }
+      }
     },
-    []
+    [showArrivalBanner]
   );
 
   const timePhase = getTimePhase(gameHour);
 
   // Sync Weather & Time-of-Day states to the Game Audio Manager
   useEffect(() => {
-    AudioManager.setWeather(weather);
-  }, [weather]);
+    AudioManager.setWeather(weather, weatherIntensity);
+  }, [weather, weatherIntensity]);
 
   useEffect(() => {
     AudioManager.setTimeOfDay(timePhase);
@@ -724,6 +919,13 @@ export default function App() {
           onPlayerStandUp={() => setPlayerSittingSpot(null)}
           busControlsRef={busControlsRef}
           onBusStatusUpdate={handleBusStatusUpdate}
+          activeGpsRoute={activeGpsRoute}
+          isCarAutopilotActive={isCarAutopilotActive}
+          onCarRidingChange={handleCarRidingChange}
+          onStartCarAutopilot={handleStartCarAutopilot}
+          onStopCarAutopilot={handleStopCarAutopilot}
+          onOpenWorldMap={() => setIsWorldMapOpen(true)}
+          onVehiclePositionsChange={handleVehiclePositionsChange}
           onVehicleTransitEvent={(evt) => {
             setCharacters((prev) =>
               prev.map((c) => {
@@ -754,7 +956,34 @@ export default function App() {
         />
       </main>
 
-      {/* 3. Normal Gameplay Controls: Virtual Joystick + Single Pill-Shaped Settings Button */}
+      {/* 3. Normal Gameplay Controls: Circular Minimap/World Map Button + Virtual Joystick + Settings Button */}
+      <MinimapButton
+        playerPos={playerWorldPos}
+        playerHeadingRad={playerHeadingRad}
+        activeRoute={activeGpsRoute}
+        arrivalToastName={arrivalToastName}
+        carPose={carPose}
+        busPose={busPose}
+        onOpenWorldMap={() => setIsWorldMapOpen(true)}
+        onClearRoute={handleClearGpsRoute}
+      />
+
+      <WorldMapModal
+        isOpen={isWorldMapOpen}
+        onClose={() => setIsWorldMapOpen(false)}
+        playerPos={playerWorldPos}
+        playerHeadingRad={playerHeadingRad}
+        activeRoute={activeGpsRoute}
+        carPose={carPose}
+        busPose={busPose}
+        isRidingCar={isRidingCar}
+        isAutopilotActive={isCarAutopilotActive}
+        onStartAutopilot={handleStartCarAutopilot}
+        onStopAutopilot={() => handleStopCarAutopilot('user_stopped')}
+        onSelectDestination={handleSelectGpsDestination}
+        onClearRoute={handleClearGpsRoute}
+      />
+
       <div className="fixed bottom-4 left-4 z-20 pointer-events-none">
         <VirtualJoystick variant="normal" onMove={handleJoystickMove} />
       </div>
