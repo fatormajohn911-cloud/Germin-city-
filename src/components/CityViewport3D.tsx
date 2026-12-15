@@ -719,6 +719,18 @@ export const CityViewport3D: React.FC<CityViewport3DProps> = ({
       rawZ: number,
       collisionRadius = 0.36
     ): { x: number; z: number } {
+      // Direct J-Tech to Konoha Express Skybridge corridor check
+      const sbDx = 0 - 198;
+      const sbDz = -720 - (-15);
+      const sbLenSq = sbDx * sbDx + sbDz * sbDz;
+      const sbT = ((rawX - 198) * sbDx + (rawZ - (-15)) * sbDz) / sbLenSq;
+      if (sbT >= -0.02 && sbT <= 1.02) {
+        const projX = 198 + sbDx * sbT;
+        const projZ = -15 + sbDz * sbT;
+        if (Math.hypot(rawX - projX, rawZ - projZ) <= 5.8 + collisionRadius) {
+          return { x: rawX, z: rawZ };
+        }
+      }
       if (rawZ <= -788 && rawZ >= -974 && Math.abs(rawX) <= 114) {
         return { x: rawX, z: rawZ };
       }
@@ -737,16 +749,6 @@ export const CityViewport3D: React.FC<CityViewport3DProps> = ({
       }
       const distCity2 = Math.hypot(rawX - 198, rawZ);
       if (distCity2 <= 58.8) {
-        return { x: rawX, z: rawZ };
-      }
-      const bridgeDx = 0 - 198;
-      const bridgeDz = -720 - (-15);
-      const bridgeLenSq = bridgeDx * bridgeDx + bridgeDz * bridgeDz;
-      let tLine = ((rawX - 198) * bridgeDx + (rawZ - (-15)) * bridgeDz) / bridgeLenSq;
-      tLine = Math.max(0, Math.min(1, tLine));
-      const projX = 198 + tLine * bridgeDx;
-      const projZ = -15 + tLine * bridgeDz;
-      if (Math.hypot(rawX - projX, rawZ - projZ) <= 5.5) {
         return { x: rawX, z: rawZ };
       }
       if (rawZ < -55 && rawZ > -785) {
@@ -788,18 +790,17 @@ export const CityViewport3D: React.FC<CityViewport3DProps> = ({
         if (px > 138) return ((143 - px) / 5) * 0.22;
         return 0.22;
       }
-      if (pz < -15 && pz > -720 && px > -6 && px < 204) {
-        const bdx = -198;
-        const bdz = -705;
-        const lenSq = bdx * bdx + bdz * bdz;
-        const t = ((px - 198) * bdx + (pz + 15) * bdz) / lenSq;
-        if (t >= 0 && t <= 1) {
-          const projX = 198 + t * bdx;
-          const projZ = -15 + t * bdz;
-          if (Math.hypot(px - projX, pz - projZ) <= 4.2) {
-            const ramp = Math.min(1, t / 0.025, (1 - t) / 0.025);
-            return ramp * 0.54;
-          }
+      // J-Tech - Konoha Express Skybridge elevation
+      const sbDx = 0 - 198;
+      const sbDz = -720 - (-15);
+      const sbLenSq = sbDx * sbDx + sbDz * sbDz;
+      const t = ((px - 198) * sbDx + (pz - (-15)) * sbDz) / sbLenSq;
+      if (t >= -0.05 && t <= 1.05) {
+        const projX = 198 + t * sbDx;
+        const projZ = -15 + t * sbDz;
+        if (Math.hypot(px - projX, pz - projZ) <= 5.8) {
+          const archH = Math.max(0, 4 * t * (1 - t));
+          return 0.22 + archH * 1.18;
         }
       }
       return 0;
@@ -4437,44 +4438,81 @@ export const CityViewport3D: React.FC<CityViewport3DProps> = ({
     }
     bridgeAndSecondCityGroup.add(konohaBannerGroup);
 
-    // --- DIRECT BRIDGE BETWEEN J-TECH CITY AND KONOHA ---
+    // --- DIRECT J-TECH TO KONOHA EXPRESS SKYBRIDGE ---
     const jTechKonohaBridgeGroup = new THREE.Group();
     const startX = 198, startZ = -15;
     const endX = 0, endZ = -720;
     const directLen = Math.hypot(endX - startX, endZ - startZ);
     const directAngle = Math.atan2(endZ - startZ, endX - startX);
 
-    const bridgeDeckMat = new THREE.MeshStandardMaterial({ color: '#1e293b', roughness: 0.4, metalness: 0.6 });
-    const directRoadMat = new THREE.MeshStandardMaterial({ color: '#334155', roughness: 0.6 });
+    const bridgeDeckMat = new THREE.MeshStandardMaterial({ color: '#1e293b', roughness: 0.35, metalness: 0.65 });
+    const directRoadMat = new THREE.MeshStandardMaterial({ color: '#293241', roughness: 0.55, metalness: 0.1 });
+    const yellowStripeMat = new THREE.MeshBasicMaterial({ color: '#fbbf24' });
+    const whiteLineMat = new THREE.MeshBasicMaterial({ color: '#f8fafc' });
+    const guardrailMat = new THREE.MeshStandardMaterial({ color: '#94a3b8', metalness: 0.8, roughness: 0.2 });
 
-    const directDeck = new THREE.Mesh(
-      new THREE.BoxGeometry(directLen, 0.5, 7.5),
-      bridgeDeckMat
-    );
-    directDeck.position.set((startX + endX) * 0.5, 0.25, (startZ + endZ) * 0.5);
-    directDeck.rotation.y = -directAngle;
-    directDeck.castShadow = true; directDeck.receiveShadow = true;
-    jTechKonohaBridgeGroup.add(directDeck);
+    const segCount = 48;
+    for (let i = 0; i < segCount; i++) {
+      const t0 = i / segCount;
+      const t1 = (i + 1) / segCount;
+      const tMid = (t0 + t1) * 0.5;
+      const segLen = directLen / segCount;
 
-    const directRoadway = new THREE.Mesh(
-      new THREE.BoxGeometry(directLen, 0.12, 5.8),
-      directRoadMat
-    );
-    directRoadway.position.set((startX + endX) * 0.5, 0.52, (startZ + endZ) * 0.5);
-    directRoadway.rotation.y = -directAngle;
-    directRoadway.receiveShadow = true;
-    jTechKonohaBridgeGroup.add(directRoadway);
+      const px0 = startX + (endX - startX) * t0;
+      const pz0 = startZ + (endZ - startZ) * t0;
+      const px1 = startX + (endX - startX) * t1;
+      const pz1 = startZ + (endZ - startZ) * t1;
+      const pMx = (px0 + px1) * 0.5;
+      const pMz = (pz0 + pz1) * 0.5;
 
-    for (let d = 35; d < directLen - 30; d += 70) {
-      const px = startX + Math.cos(directAngle) * d;
-      const pz = startZ + Math.sin(directAngle) * d;
-      const pier = new THREE.Mesh(
-        new THREE.BoxGeometry(3.5, 8.0, 3.5),
-        bridgeConcreteMat
-      );
-      pier.position.set(px, -3.5, pz);
-      pier.castShadow = true; pier.receiveShadow = true;
-      jTechKonohaBridgeGroup.add(pier);
+      const archHM = Math.max(0, 4 * tMid * (1 - tMid)) * 1.18 + 0.22;
+
+      const deckMesh = new THREE.Mesh(new THREE.BoxGeometry(segLen + 0.1, 0.45, 11.0), bridgeDeckMat);
+      deckMesh.position.set(pMx, archHM, pMz);
+      deckMesh.rotation.y = -directAngle;
+      deckMesh.castShadow = true; deckMesh.receiveShadow = true;
+      jTechKonohaBridgeGroup.add(deckMesh);
+
+      const roadMesh = new THREE.Mesh(new THREE.BoxGeometry(segLen + 0.05, 0.1, 9.6), directRoadMat);
+      roadMesh.position.set(pMx, archHM + 0.27, pMz);
+      roadMesh.rotation.y = -directAngle;
+      roadMesh.receiveShadow = true;
+      jTechKonohaBridgeGroup.add(roadMesh);
+
+      const centerStripe = new THREE.Mesh(new THREE.BoxGeometry(segLen, 0.015, 0.25), yellowStripeMat);
+      centerStripe.position.set(pMx, archHM + 0.33, pMz);
+      centerStripe.rotation.y = -directAngle;
+      jTechKonohaBridgeGroup.add(centerStripe);
+
+      const edgeLine1 = new THREE.Mesh(new THREE.BoxGeometry(segLen, 0.015, 0.18), whiteLineMat);
+      edgeLine1.position.set(pMx, archHM + 0.33, pMz - 3.2);
+      edgeLine1.rotation.y = -directAngle;
+      jTechKonohaBridgeGroup.add(edgeLine1);
+
+      const edgeLine2 = new THREE.Mesh(new THREE.BoxGeometry(segLen, 0.015, 0.18), whiteLineMat);
+      edgeLine2.position.set(pMx, archHM + 0.33, pMz + 3.2);
+      edgeLine2.rotation.y = -directAngle;
+      jTechKonohaBridgeGroup.add(edgeLine2);
+
+      const rail1 = new THREE.Mesh(new THREE.BoxGeometry(segLen, 0.85, 0.35), guardrailMat);
+      rail1.position.set(pMx, archHM + 0.7, pMz - 5.3);
+      rail1.rotation.y = -directAngle;
+      rail1.castShadow = true;
+      jTechKonohaBridgeGroup.add(rail1);
+
+      const rail2 = new THREE.Mesh(new THREE.BoxGeometry(segLen, 0.85, 0.35), guardrailMat);
+      rail2.position.set(pMx, archHM + 0.7, pMz + 5.3);
+      rail2.rotation.y = -directAngle;
+      rail2.castShadow = true;
+      jTechKonohaBridgeGroup.add(rail2);
+
+      if (i % 4 === 0) {
+        const pierHeight = Math.max(3.0, archHM + 4.0);
+        const pier = new THREE.Mesh(new THREE.BoxGeometry(3.8, pierHeight, 3.8), bridgeConcreteMat);
+        pier.position.set(pMx, archHM * 0.5 - pierHeight * 0.5, pMz);
+        pier.castShadow = true; pier.receiveShadow = true;
+        jTechKonohaBridgeGroup.add(pier);
+      }
     }
     bridgeAndSecondCityGroup.add(jTechKonohaBridgeGroup);
 

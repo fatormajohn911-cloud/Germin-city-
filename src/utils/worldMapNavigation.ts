@@ -235,7 +235,9 @@ const RAW_NODES: RoadNode[] = [
   { id: 'j_pyramid_ent', x: 226, z: 14, roadName: 'Nova Synth-Pyramid Plaza', zone: 'city2' },
 
   // --- DIRECT J-TECH TO KONOHA SKYBRIDGE ---
-  { id: 'direct_bridge_mid', x: 99, z: -367.5, roadName: 'J-Tech–Konoha Express Skybridge', zone: 'bridge' },
+  { id: 'direct_bridge_q1', x: 148.5, z: -191.25, roadName: 'J-Tech–Konoha Express Skybridge Q1', zone: 'bridge' },
+  { id: 'direct_bridge_mid', x: 99, z: -367.5, roadName: 'J-Tech–Konoha Express Skybridge Mid', zone: 'bridge' },
+  { id: 'direct_bridge_q3', x: 49.5, z: -543.75, roadName: 'J-Tech–Konoha Express Skybridge Q3', zone: 'bridge' },
 
   // --- EXTENDED NORTHERN SHINOBI HIGHWAY (x = 0, z = -38.5..-788) ---
   { id: 'hwy_outskirts', x: 0, z: -80, roadName: 'Shinobi Hwy · City Outskirts', zone: 'highway' },
@@ -399,8 +401,10 @@ const RAW_EDGE_DEFS: [string, string, RoadKind, string][] = [
   ['j_e_ave_s', 'j_pyramid_ent', 'walkway', 'Nova Arena Walk'],
 
   // Direct J-Tech <-> Konoha Express Skybridge
-  ['j_direct_bridge_start', 'direct_bridge_mid', 'bridge', 'J-Tech–Konoha Skybridge'],
-  ['direct_bridge_mid', 'hwy_jtech_jct', 'bridge', 'J-Tech–Konoha Skybridge'],
+  ['j_direct_bridge_start', 'direct_bridge_q1', 'bridge', 'J-Tech–Konoha Skybridge'],
+  ['direct_bridge_q1', 'direct_bridge_mid', 'bridge', 'J-Tech–Konoha Skybridge'],
+  ['direct_bridge_mid', 'direct_bridge_q3', 'bridge', 'J-Tech–Konoha Skybridge'],
+  ['direct_bridge_q3', 'hwy_jtech_jct', 'bridge', 'J-Tech–Konoha Skybridge'],
 
   // Extended Northern Shinobi Highway
   ['v_n_end', 'hwy_outskirts', 'highway', 'Shinobi North Expressway'],
@@ -2067,16 +2071,14 @@ export function resolveVehicleWorldCollision(
 
   // Determine whether vehicle is currently on the raised J-Tech–Konoha Express Skybridge deck
   let onSkybridgeDeck = false;
-  if (z < -24 && z > -720 && x > 2) {
-    const sbDx = 0 - 198;
-    const sbDz = -720 - -15;
-    const sbLenSq = sbDx * sbDx + sbDz * sbDz;
-    const sbT = Math.max(0, Math.min(1, ((x - 198) * sbDx + (z - -15) * sbDz) / sbLenSq));
-    const projX = 198 + sbDx * sbT;
-    const projZ = -15 + sbDz * sbT;
-    if (Math.hypot(x - projX, z - projZ) <= 3.25) {
-      onSkybridgeDeck = true;
-    }
+  const sbDx = 0 - 198;
+  const sbDz = -720 - -15;
+  const sbLenSq = sbDx * sbDx + sbDz * sbDz;
+  const sbT = Math.max(0, Math.min(1, ((x - 198) * sbDx + (z - -15) * sbDz) / sbLenSq));
+  const projX = 198 + sbDx * sbT;
+  const projZ = -15 + sbDz * sbT;
+  if (Math.hypot(x - projX, z - projZ) <= 5.6) {
+    onSkybridgeDeck = true;
   }
 
   // Exact circular collider for J-Tech Cyber-Core Gyroscope Fountain at (198, 0), radius 3.85m
@@ -2097,7 +2099,7 @@ export function resolveVehicleWorldCollision(
 
   for (let i = 0; i < WORLD_VEHICLE_OBSTACLES.length; i++) {
     const b = WORLD_VEHICLE_OBSTACLES[i];
-    if (onSkybridgeDeck && (b.id.startsWith('hwy_canyon_') || b.id.startsWith('hwy_tunnel_'))) {
+    if (onSkybridgeDeck && (b.id.startsWith('hwy_canyon_') || b.id.startsWith('hwy_tunnel_') || b.id.startsWith('hwy_') || b.id.startsWith('k_'))) {
       continue;
     }
     const expMinX = b.minX - radius;
