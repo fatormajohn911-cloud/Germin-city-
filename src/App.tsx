@@ -4,6 +4,7 @@ import {
   BuildingId,
   BusControls,
   BusUiStatus,
+  CameraViewMode,
   CreatedWorldObject,
   EmoteType,
   ExplorerProfile,
@@ -296,6 +297,22 @@ export default function App() {
   const [cameraTargetOverride, setCameraTargetOverride] = useState<{ x: number; z: number } | null>(
     null
   );
+  const [cameraMode, setCameraMode] = useState<CameraViewMode>(() => {
+    try {
+      const saved = localStorage.getItem('germin_city_camera_mode');
+      if (saved) return saved as CameraViewMode;
+    } catch {}
+    return 'chase';
+  });
+  const cameraModeRef = useRef<CameraViewMode>(cameraMode);
+  cameraModeRef.current = cameraMode;
+  const prevCameraModeRef = useRef<CameraViewMode>('chase');
+
+  useEffect(() => {
+    try {
+      localStorage.setItem('germin_city_camera_mode', cameraMode);
+    } catch {}
+  }, [cameraMode]);
 
   // Keep AudioManager listener active for spatial & environmental audio
   useAudioManager();
@@ -713,6 +730,14 @@ export default function App() {
   const handleCarRidingChange = useCallback((riding: boolean) => {
     isRidingCarRef.current = riding;
     setIsRidingCar(riding);
+    if (riding) {
+      if (cameraModeRef.current !== 'vehicle') {
+        prevCameraModeRef.current = cameraModeRef.current;
+      }
+      setCameraMode('vehicle');
+    } else {
+      setCameraMode(prevCameraModeRef.current || 'chase');
+    }
     if (!riding && isCarAutopilotActiveRef.current) {
       isCarAutopilotActiveRef.current = false;
       setIsCarAutopilotActive(false);
@@ -857,11 +882,15 @@ export default function App() {
         onStartNewDay={handleStartNewDay}
         busStatus={busStatus}
         busControls={busControlsRef.current}
+        cameraMode={cameraMode}
+        onSelectCameraMode={setCameraMode}
       />
 
       {/* 2. Full-Viewport 3D Three.js World */}
       <main className="w-full h-full">
         <CityViewport3D
+          cameraMode={cameraMode}
+          onCameraModeChange={setCameraMode}
           characters={characters}
           createdObjects={createdObjects}
           explorerProfile={explorerProfile}

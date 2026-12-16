@@ -33,6 +33,7 @@ import {
   BusControls,
   BusDriveMode,
   BusUiStatus,
+  CameraViewMode,
   CreatedWorldObject,
   EmoteType,
   ExplorerProfile,
@@ -84,17 +85,11 @@ import {
   VehicleMarkerPose,
 } from '../utils/worldMapNavigation';
 
-export type CameraViewMode =
-  | 'chase'
-  | 'action'
-  | 'panoramic'
-  | 'sky'
-  | 'drone'
-  | 'movie'
-  | 'satellite'
-  | 'first_person';
+export type { CameraViewMode };
 
 interface CityViewport3DProps {
+  cameraMode?: CameraViewMode;
+  onCameraModeChange?: (mode: CameraViewMode) => void;
   characters: AICharacter[];
   createdObjects?: CreatedWorldObject[];
   explorerProfile?: ExplorerProfile;
@@ -383,11 +378,107 @@ export const CityViewport3D: React.FC<CityViewport3DProps> = ({
   onStopCarAutopilot,
   onOpenWorldMap,
   onVehiclePositionsChange,
+  cameraMode,
+  onCameraModeChange,
 }) => {
   const mountRef = useRef<HTMLDivElement | null>(null);
   const [webglLost, setWebglLost] = useState(false);
-  const [cameraViewMode, setCameraViewMode] = useState<CameraViewMode>('chase');
+  const [cameraViewMode, setCameraViewMode] = useState<CameraViewMode>(cameraMode ?? 'chase');
   const [autoFollowCamera, setAutoFollowCamera] = useState<boolean>(true);
+
+  // Dedicated Drone Flight state & refs
+  const droneFlightRef = useRef({
+    active: false,
+    x: 0,
+    y: 14.0,
+    z: 0,
+    yaw: 0,
+    pitch: -0.15,
+    speed: 20.0,
+    verticalVelocity: 0,
+  });
+  const [droneAltitudeUi, setDroneAltitudeUi] = useState(14.0);
+
+  // Dedicated Cinematic Movie Tour state & refs
+  const movieTourRef = useRef({
+    isPlaying: true,
+    speed: 1.0,
+    sceneIndex: 0,
+    sceneElapsed: 0,
+    scenes: [
+      {
+        title: 'Visions City · Starlight Park',
+        subtitle: 'Modern urban heart, central fountain & residential compounds',
+        duration: 9.0,
+        camStart: new THREE.Vector3(-24, 11, 28),
+        camEnd: new THREE.Vector3(26, 8.5, 20),
+        lookStart: new THREE.Vector3(0, 2.0, 0),
+        lookEnd: new THREE.Vector3(0, 1.8, -8),
+      },
+      {
+        title: 'Golden Horizon Suspension Bridge',
+        subtitle: 'Grand twin-tower ocean crossing with speed rings',
+        duration: 10.0,
+        camStart: new THREE.Vector3(45, 17, -26),
+        camEnd: new THREE.Vector3(142, 13, 22),
+        lookStart: new THREE.Vector3(99, 4.0, 0),
+        lookEnd: new THREE.Vector3(145, 2.5, 0),
+      },
+      {
+        title: 'J-Tech City · Cyber-Core Plaza',
+        subtitle: 'Floating anti-gravity gyroscope core & futuristic skyline',
+        duration: 9.5,
+        camStart: new THREE.Vector3(162, 22, -32),
+        camEnd: new THREE.Vector3(238, 19, 28),
+        lookStart: new THREE.Vector3(198, 4.5, 0),
+        lookEnd: new THREE.Vector3(198, 2.8, 12),
+      },
+      {
+        title: 'Direct Express Skybridge',
+        subtitle: 'Engineered two-lane elevated highway across the mountains',
+        duration: 11.0,
+        camStart: new THREE.Vector3(180, 24, -90),
+        camEnd: new THREE.Vector3(40, 20, -580),
+        lookStart: new THREE.Vector3(99, 6.0, -367.5),
+        lookEnd: new THREE.Vector3(0, 5.0, -720),
+      },
+      {
+        title: 'Shinobi Highway · Great Canyon Falls',
+        subtitle: 'Scenic waterfall gorge, red rock arches & rural post town',
+        duration: 9.5,
+        camStart: new THREE.Vector3(-35, 22, -510),
+        camEnd: new THREE.Vector3(34, 16, -615),
+        lookStart: new THREE.Vector3(0, 2.0, -562),
+        lookEnd: new THREE.Vector3(0, 4.0, -680),
+      },
+      {
+        title: 'Konoha Hidden Leaf · Hokage Monument',
+        subtitle: 'Traditional shinobi village, crimson HQ & mountain overlook',
+        duration: 11.5,
+        camStart: new THREE.Vector3(-48, 30, -785),
+        camEnd: new THREE.Vector3(36, 22, -945),
+        lookStart: new THREE.Vector3(0, 6.0, -844),
+        lookEnd: new THREE.Vector3(0, 18.0, -964),
+      },
+    ],
+  });
+  const [movieTourUi, setMovieTourUi] = useState({
+    title: 'Visions City · Starlight Park',
+    subtitle: 'Modern urban heart, central fountain & residential compounds',
+    index: 0,
+    total: 6,
+    isPlaying: true,
+    speed: 1,
+  });
+
+  // Dedicated Satellite Tactical Overhead state & refs
+  const satellitePanRef = useRef({
+    x: 0,
+    z: 0,
+    altitude: 130.0,
+    targetAltitude: 130.0,
+  });
+  const [satelliteZoomUi, setSatelliteZoomUi] = useState(130);
   const lookPadContainerRef = useRef<HTMLDivElement | null>(null);
   const lookPadKnobRef = useRef<HTMLDivElement | null>(null);
   const lookPadCachedRectRef = useRef<DOMRect | null>(null);
@@ -424,6 +515,76 @@ export const CityViewport3D: React.FC<CityViewport3DProps> = ({
   autoFollowCameraRef.current = autoFollowCamera;
   const screenRotationRef = useRef<0 | 90 | -90>(screenRotation);
   screenRotationRef.current = screenRotation;
+
+  // Synchronize Camera Mode prop from App & SettingsModal
+  useEffect(() => {
+    if (cameraMode) {
+      setCameraViewMode(cameraMode);
+      cameraViewModeRef.current = cameraMode;
+      applyCameraViewPresetRef.current?.(cameraMode);
+      if (cameraMode === 'drone') {
+        droneFlightRef.current.active = false;
+      }
+    }
+  }, [cameraMode]);
+
+  const livePlayerPosRef = useRef({ x: 0, z: 0 });
+
+  const switchCameraMode = (mode: CameraViewMode) => {
+    setCameraViewMode(mode);
+    cameraViewModeRef.current = mode;
+    applyCameraViewPresetRef.current?.(mode);
+    callbacksRef.current.onCameraModeChange?.(mode);
+    if (mode === 'drone') {
+      droneFlightRef.current.active = false;
+    }
+  };
+
+  const prevMovieScene = () => {
+    const tour = movieTourRef.current;
+    tour.sceneElapsed = 0;
+    tour.sceneIndex = (tour.sceneIndex - 1 + tour.scenes.length) % tour.scenes.length;
+    const scene = tour.scenes[tour.sceneIndex];
+    setMovieTourUi((prev) => ({
+      ...prev,
+      index: tour.sceneIndex,
+      title: scene.title,
+      subtitle: scene.subtitle,
+    }));
+  };
+
+  const nextMovieScene = () => {
+    const tour = movieTourRef.current;
+    tour.sceneElapsed = 0;
+    tour.sceneIndex = (tour.sceneIndex + 1) % tour.scenes.length;
+    const scene = tour.scenes[tour.sceneIndex];
+    setMovieTourUi((prev) => ({
+      ...prev,
+      index: tour.sceneIndex,
+      title: scene.title,
+      subtitle: scene.subtitle,
+    }));
+  };
+
+  const toggleMoviePlay = () => {
+    const tour = movieTourRef.current;
+    tour.isPlaying = !tour.isPlaying;
+    setMovieTourUi((prev) => ({ ...prev, isPlaying: tour.isPlaying }));
+  };
+
+  const toggleMovieSpeed = () => {
+    const tour = movieTourRef.current;
+    tour.speed = tour.speed === 1 ? 2 : 1;
+    setMovieTourUi((prev) => ({ ...prev, speed: tour.speed }));
+  };
+
+  const jumpSatelliteTo = (x: number, z: number, alt?: number) => {
+    satellitePanRef.current.x = x;
+    satellitePanRef.current.z = z;
+    if (alt !== undefined) {
+      satellitePanRef.current.targetAltitude = alt;
+    }
+  };
 
   // Refs for DOM-projected labels (updated at 60fps without React re-renders)
   const charLabelRefs = useRef<Record<string, HTMLDivElement | null>>({});
@@ -646,6 +807,7 @@ export const CityViewport3D: React.FC<CityViewport3DProps> = ({
     onStopCarAutopilot,
     onOpenWorldMap,
     onVehiclePositionsChange,
+    onCameraModeChange,
   });
   callbacksRef.current = {
     onSelectCharacter,
@@ -665,6 +827,7 @@ export const CityViewport3D: React.FC<CityViewport3DProps> = ({
     onStopCarAutopilot,
     onOpenWorldMap,
     onVehiclePositionsChange,
+    onCameraModeChange,
   };
 
   // Dynamically apply Graphics Quality changes (Low / Medium / High) without recreating the scene
@@ -6821,6 +6984,10 @@ export const CityViewport3D: React.FC<CityViewport3DProps> = ({
       setBusDriveMode('auto_route');
       busDriveModeRef.current = 'auto_route';
       AudioManager.enterVehicle('bus');
+      callbacksRef.current.onCameraModeChange?.('vehicle');
+      setCameraViewMode('vehicle');
+      cameraViewModeRef.current = 'vehicle';
+      applyCameraViewPreset('vehicle');
 
       callbacksRef.current.onVehicleTransitEvent?.({
         vehicle: 'bus',
@@ -6837,6 +7004,10 @@ export const CityViewport3D: React.FC<CityViewport3DProps> = ({
       setIsRidingBus(false);
       isRidingBusRef.current = false;
       AudioManager.exitVehicle();
+      callbacksRef.current.onCameraModeChange?.('chase');
+      setCameraViewMode('chase');
+      cameraViewModeRef.current = 'chase';
+      applyCameraViewPreset('chase');
 
       const busYaw = busGroup.rotation.y;
       const rightNormalX = Math.cos(busYaw);
@@ -7382,6 +7553,7 @@ export const CityViewport3D: React.FC<CityViewport3DProps> = ({
       { polar: number; distance: number; lookAtY: number; fov: number }
     > = {
       chase: { polar: 1.04, distance: 15.5, lookAtY: 1.38, fov: 45 },
+      vehicle: { polar: 1.18, distance: 12.0, lookAtY: 1.40, fov: 55 },
       action: { polar: 1.22, distance: 8.5, lookAtY: 1.50, fov: 52 },
       drone: { polar: 0.65, distance: 26.0, lookAtY: 1.85, fov: 58 },
       movie: { polar: 1.35, distance: 11.2, lookAtY: 1.42, fov: 36 },
@@ -7415,6 +7587,41 @@ export const CityViewport3D: React.FC<CityViewport3DProps> = ({
       camOrbit.targetDistance = preset.distance;
       camOrbit.targetLookAtY = preset.lookAtY;
       camOrbit.targetFov = preset.fov;
+
+      if (mode === 'satellite') {
+        satellitePanRef.current.x = playerState.x;
+        satellitePanRef.current.z = playerState.z;
+        satellitePanRef.current.altitude = 135.0;
+        satellitePanRef.current.targetAltitude = 135.0;
+        setSatelliteZoomUi(135);
+      } else if (mode === 'drone') {
+        droneFlightRef.current.x = playerState.x;
+        droneFlightRef.current.y = Math.max(8.0, getBridgeSurfaceElevation(playerState.x, playerState.z) + 7.5);
+        droneFlightRef.current.z = playerState.z + 4.0;
+        droneFlightRef.current.yaw = playerState.rotationY;
+        droneFlightRef.current.pitch = -0.12;
+        droneFlightRef.current.active = true;
+        setDroneAltitudeUi(Math.round(droneFlightRef.current.y));
+      } else if (mode === 'movie') {
+        movieTourRef.current.sceneIndex = 0;
+        movieTourRef.current.sceneElapsed = 0;
+        movieTourRef.current.isPlaying = true;
+        setMovieTourUi({
+          title: movieTourRef.current.scenes[0].title,
+          subtitle: movieTourRef.current.scenes[0].subtitle,
+          index: 0,
+          total: movieTourRef.current.scenes.length,
+          isPlaying: true,
+          speed: 1,
+        });
+      } else if (mode === 'vehicle') {
+        const heading = isRidingCyberCarRef.current
+          ? dreamCruiserGroup.rotation.y
+          : isRidingBusRef.current
+          ? busGroup.rotation.y
+          : playerState.rotationY;
+        camOrbit.targetAzimuth = heading + Math.PI;
+      }
     };
     applyCameraViewPresetRef.current = applyCameraViewPreset;
 
@@ -7443,16 +7650,23 @@ export const CityViewport3D: React.FC<CityViewport3DProps> = ({
       } else if (key === 'v' && !e.repeat) {
         const order: CameraViewMode[] = [
           'chase',
-          'action',
-          'drone',
+          'vehicle',
           'movie',
+          'drone',
           'satellite',
           'first_person',
           'panoramic',
+          'sky',
+          'action',
         ];
         const nextMode = order[(order.indexOf(cameraViewModeRef.current) + 1) % order.length];
         setCameraViewMode(nextMode);
+        cameraViewModeRef.current = nextMode;
         applyCameraViewPreset(nextMode);
+        callbacksRef.current.onCameraModeChange?.(nextMode);
+        if (nextMode === 'drone') {
+          droneFlightRef.current.active = false;
+        }
       }
     };
     const handleKeyUp = (e: KeyboardEvent) => {
@@ -7573,23 +7787,46 @@ export const CityViewport3D: React.FC<CityViewport3DProps> = ({
           isDraggingCamera = true;
         }
         if (isDraggingCamera) {
-          camOrbit.targetAzimuth -= dx * 0.008;
-          camOrbit.targetPolar = Math.max(
-            0.38,
-            Math.min(1.36, camOrbit.targetPolar + dy * 0.006)
-          );
-          camOrbit.lastManualRotateTime = performance.now();
+          if (cameraViewModeRef.current === 'satellite') {
+            satellitePanRef.current.x -= dx * (satellitePanRef.current.altitude * 0.0016);
+            satellitePanRef.current.z -= dy * (satellitePanRef.current.altitude * 0.0016);
+          } else if (cameraViewModeRef.current === 'drone') {
+            droneFlightRef.current.yaw -= dx * 0.007;
+            droneFlightRef.current.pitch = THREE.MathUtils.clamp(
+              droneFlightRef.current.pitch - dy * 0.005,
+              -1.42,
+              1.42
+            );
+          } else {
+            camOrbit.targetAzimuth -= dx * 0.008;
+            camOrbit.targetPolar = Math.max(
+              0.38,
+              Math.min(1.36, camOrbit.targetPolar + dy * 0.006)
+            );
+            camOrbit.lastManualRotateTime = performance.now();
+          }
         }
       } else if (activePointers.size === 2) {
         isDraggingCamera = true;
         const pts = Array.from(activePointers.values());
         const dist = Math.hypot(pts[0].x - pts[1].x, pts[0].y - pts[1].y);
-        if (prevPinchDist > 0) {
-          const delta = prevPinchDist - dist;
-          camOrbit.targetDistance = Math.max(
-            6.5,
-            Math.min(68, camOrbit.targetDistance + delta * 0.05)
-          );
+        if (cameraViewModeRef.current === 'satellite') {
+          if (prevPinchDist > 0) {
+            const delta = prevPinchDist - dist;
+            satellitePanRef.current.targetAltitude = THREE.MathUtils.clamp(
+              satellitePanRef.current.targetAltitude + delta * 0.35,
+              50,
+              280
+            );
+          }
+        } else {
+          if (prevPinchDist > 0) {
+            const delta = prevPinchDist - dist;
+            camOrbit.targetDistance = Math.max(
+              6.5,
+              Math.min(68, camOrbit.targetDistance + delta * 0.05)
+            );
+          }
         }
         prevPinchDist = dist;
       }
@@ -7756,10 +7993,18 @@ export const CityViewport3D: React.FC<CityViewport3DProps> = ({
 
     const onWheel = (e: WheelEvent) => {
       e.preventDefault();
-      camOrbit.targetDistance = Math.max(
-        6.5,
-        Math.min(68, camOrbit.targetDistance + e.deltaY * 0.018)
-      );
+      if (cameraViewModeRef.current === 'satellite') {
+        satellitePanRef.current.targetAltitude = THREE.MathUtils.clamp(
+          satellitePanRef.current.targetAltitude + e.deltaY * 0.08,
+          50,
+          280
+        );
+      } else {
+        camOrbit.targetDistance = Math.max(
+          6.5,
+          Math.min(68, camOrbit.targetDistance + e.deltaY * 0.018)
+        );
+      }
     };
 
     const domEl = renderer.domElement;
@@ -8358,7 +8603,42 @@ export const CityViewport3D: React.FC<CityViewport3DProps> = ({
         playerState.slideCooldown = Math.max(0, playerState.slideCooldown - dt);
       }
 
-      if (playerState.fastTravel.active) {
+      if (cameraViewModeRef.current === 'drone') {
+        desiredVx = 0;
+        desiredVz = 0;
+        if (!droneFlightRef.current.active) {
+          droneFlightRef.current.x = playerState.x;
+          droneFlightRef.current.y = Math.max(8.0, getBridgeSurfaceElevation(playerState.x, playerState.z) + 7.5);
+          droneFlightRef.current.z = playerState.z + 4.0;
+          droneFlightRef.current.yaw = playerState.rotationY;
+          droneFlightRef.current.pitch = -0.12;
+          droneFlightRef.current.active = true;
+        }
+        if (Math.hypot(moveX, moveY) > 0.06) {
+          const droneSpeed = droneFlightRef.current.speed * (sprintBonus > 1 ? 1.6 : 1.0);
+          const fwdX = Math.sin(droneFlightRef.current.yaw);
+          const fwdZ = Math.cos(droneFlightRef.current.yaw);
+          const sideX = Math.cos(droneFlightRef.current.yaw);
+          const sideZ = -Math.sin(droneFlightRef.current.yaw);
+          const forwardFactor = -moveY;
+          const strafeFactor = moveX;
+          droneFlightRef.current.x += (fwdX * forwardFactor + sideX * strafeFactor) * droneSpeed * dt;
+          droneFlightRef.current.z += (fwdZ * forwardFactor + sideZ * strafeFactor) * droneSpeed * dt;
+        }
+        if (keysPressed[' '] || keysPressed['space'] || keysPressed['e'] || keysPressed['pageup']) {
+          droneFlightRef.current.y += 18.0 * dt;
+        }
+        if (keysPressed['c'] || keysPressed['pagedown'] || keysPressed['control']) {
+          droneFlightRef.current.y -= 18.0 * dt;
+        }
+        droneFlightRef.current.y += droneFlightRef.current.verticalVelocity * dt;
+        droneFlightRef.current.y = THREE.MathUtils.clamp(droneFlightRef.current.y, 2.0, 180.0);
+        droneFlightRef.current.x = THREE.MathUtils.clamp(droneFlightRef.current.x, -180, 310);
+        droneFlightRef.current.z = THREE.MathUtils.clamp(droneFlightRef.current.z, -1040, 110);
+      } else if (cameraViewModeRef.current === 'movie') {
+        desiredVx = 0;
+        desiredVz = 0;
+      } else if (playerState.fastTravel.active) {
         // Active 3D Bridge Hyper-Glide Fast Travel Animation across the Golden Horizon Suspension Bridge!
         const ft = playerState.fastTravel;
         const prevProg = ft.progress;
@@ -10218,6 +10498,13 @@ export const CityViewport3D: React.FC<CityViewport3DProps> = ({
 
       if (elapsed - lastReportTime > 0.2) {
         lastReportTime = elapsed;
+        livePlayerPosRef.current.x = playerState.x;
+        livePlayerPosRef.current.z = playerState.z;
+        if (cameraViewModeRef.current === 'drone') {
+          setDroneAltitudeUi(Math.round(droneFlightRef.current.y * 10) / 10);
+        } else if (cameraViewModeRef.current === 'satellite') {
+          setSatelliteZoomUi(Math.round(satellitePanRef.current.altitude));
+        }
         AudioManager.updateSpatialState({
           playerX: playerState.x,
           playerZ: playerState.z,
@@ -10266,7 +10553,13 @@ export const CityViewport3D: React.FC<CityViewport3DProps> = ({
       let desiredFocusX = playerState.x;
       let desiredFocusZ = playerState.z;
 
-      if (selectedCharIdRef.current) {
+      if (isRidingCyberCarRef.current) {
+        desiredFocusX = dreamCruiserGroup.position.x;
+        desiredFocusZ = dreamCruiserGroup.position.z;
+      } else if (isRidingBusRef.current) {
+        desiredFocusX = busGroup.position.x;
+        desiredFocusZ = busGroup.position.z;
+      } else if (selectedCharIdRef.current) {
         const selRig = aiRigs[selectedCharIdRef.current];
         if (selRig) {
           desiredFocusX = selRig.group.position.x;
@@ -10295,6 +10588,30 @@ export const CityViewport3D: React.FC<CityViewport3DProps> = ({
         );
         desiredFocusX += camOrbit.lookAheadX;
         desiredFocusZ += camOrbit.lookAheadZ;
+      }
+
+      // Smooth auto-follow behind vehicle heading when driving
+      const isVehicleActive = isRidingCyberCarRef.current || isRidingBusRef.current;
+      const vehicleSpeed = isRidingCyberCarRef.current
+        ? carCurrentSpeed
+        : isRidingBusRef.current
+        ? busCurrentSpeed
+        : playerSpeed;
+      const vehicleRotY = isRidingCyberCarRef.current
+        ? dreamCruiserGroup.rotation.y
+        : isRidingBusRef.current
+        ? busGroup.rotation.y
+        : playerState.rotationY;
+
+      if ((cameraViewModeRef.current === 'vehicle' || isVehicleActive) && autoFollowCameraRef.current) {
+        const timeSinceManualRotate = (performance.now() - camOrbit.lastManualRotateTime) / 1000;
+        if (timeSinceManualRotate > 0.8 && vehicleSpeed > 0.35) {
+          const behindVehicleAzimuth = vehicleRotY + Math.PI;
+          const diff =
+            ((behindVehicleAzimuth - camOrbit.targetAzimuth + Math.PI * 3) % (Math.PI * 2)) - Math.PI;
+          const alignSpeed = Math.min(3.8 * dt, 0.12);
+          camOrbit.targetAzimuth += diff * alignSpeed;
+        }
       }
 
       const camSmooth = 1 - Math.exp(-10.5 * dt);
@@ -10349,16 +10666,70 @@ export const CityViewport3D: React.FC<CityViewport3DProps> = ({
           playerState.z + forwardZ * 14
         );
       } else if (cameraViewModeRef.current === 'satellite') {
-        // 🛰️ Orbital Satellite: Looking straight down from high orbit for tactical overview
-        camera.position.set(camOrbit.focusX, 92.0, camOrbit.focusZ + 0.1);
-        camera.lookAt(camOrbit.focusX, 0, camOrbit.focusZ);
+        // 🛰️ Orbital Satellite: Tactical overhead view with free pan and zoom
+        satellitePanRef.current.altitude = THREE.MathUtils.lerp(
+          satellitePanRef.current.altitude,
+          satellitePanRef.current.targetAltitude,
+          1 - Math.exp(-8.0 * dt)
+        );
+        const satX = satellitePanRef.current.x;
+        const satZ = satellitePanRef.current.z;
+        const satAlt = THREE.MathUtils.clamp(satellitePanRef.current.altitude, 45.0, 320.0);
+        camera.position.set(satX, satAlt, satZ + 0.05);
+        camera.lookAt(satX, 0, satZ);
+      } else if (cameraViewModeRef.current === 'drone') {
+        // 🛸 Free-Flight Recon Drone: Complete 3D freedom across all cities and countryside
+        const dX = droneFlightRef.current.x;
+        const dY = droneFlightRef.current.y;
+        const dZ = droneFlightRef.current.z;
+        const yaw = droneFlightRef.current.yaw;
+        const pitch = droneFlightRef.current.pitch;
+        camera.position.set(dX, dY, dZ);
+        const lookDist = 24.0;
+        const cosPitch = Math.cos(pitch);
+        camera.lookAt(
+          dX + Math.sin(yaw) * cosPitch * lookDist,
+          dY + Math.sin(pitch) * lookDist,
+          dZ + Math.cos(yaw) * cosPitch * lookDist
+        );
+      } else if (cameraViewModeRef.current === 'movie') {
+        // 🎬 Cinematic World Tour: Smooth Hermite traversal through key city and landscape points
+        const tour = movieTourRef.current;
+        if (tour.isPlaying) {
+          tour.sceneElapsed += dt * tour.speed;
+        }
+        let curScene = tour.scenes[tour.sceneIndex];
+        if (tour.sceneElapsed >= curScene.duration) {
+          tour.sceneElapsed = 0;
+          tour.sceneIndex = (tour.sceneIndex + 1) % tour.scenes.length;
+          curScene = tour.scenes[tour.sceneIndex];
+          setMovieTourUi({
+            title: curScene.title,
+            subtitle: curScene.subtitle,
+            index: tour.sceneIndex,
+            total: tour.scenes.length,
+            isPlaying: tour.isPlaying,
+            speed: tour.speed,
+          });
+        }
+        const t = Math.min(1.0, Math.max(0.0, curScene.duration > 0 ? tour.sceneElapsed / curScene.duration : 0));
+        const smoothT = t * t * (3 - 2 * t);
+        const camPos = new THREE.Vector3().lerpVectors(curScene.camStart, curScene.camEnd, smoothT);
+        const lookPos = new THREE.Vector3().lerpVectors(curScene.lookStart, curScene.lookEnd, smoothT);
+        camera.position.copy(camPos);
+        camera.lookAt(lookPos);
       } else {
-        // Chase, Action, Drone, Movie & Vista Views
-        const droneHover = cameraViewModeRef.current === 'drone' ? Math.sin(elapsed * 1.8) * 0.42 : 0;
+        // Chase, Action, Vehicle, Panoramic, Sky
         const horizDist = Math.sin(camOrbit.polar) * camOrbit.distance;
         const camX = camOrbit.focusX + Math.sin(camOrbit.azimuth) * horizDist;
         const camZ = camOrbit.focusZ + Math.cos(camOrbit.azimuth) * horizDist;
-        const camY = Math.max(1.25, Math.cos(camOrbit.polar) * camOrbit.distance + playerState.y * 0.35 + droneHover);
+        const surfaceElevation = getBridgeSurfaceElevation(camX, camZ);
+        const minCamY = surfaceElevation + (cameraViewModeRef.current === 'vehicle' ? 1.6 : 1.25);
+        const camY = Math.max(
+          minCamY,
+          Math.cos(camOrbit.polar) * camOrbit.distance +
+            (isRidingCyberCarRef.current || isRidingBusRef.current ? 1.4 : playerState.y * 0.35)
+        );
 
         camera.position.set(camX, camY, camZ);
         camera.lookAt(camOrbit.focusX, camOrbit.lookAtY, camOrbit.focusZ);
@@ -10606,9 +10977,235 @@ export const CityViewport3D: React.FC<CityViewport3DProps> = ({
         </div>
       )}
 
+      {/* 7. Movie Tour Cinematic HUD */}
+      {cameraViewMode === 'movie' && (
+        <div className="fixed top-14 left-1/2 -translate-x-1/2 z-30 pointer-events-auto w-[92%] max-w-md">
+          <div className="p-4 rounded-3xl bg-slate-950/92 backdrop-blur-xl border border-amber-400/40 shadow-2xl text-white">
+            <div className="flex items-center justify-between gap-2 mb-2">
+              <div className="flex items-center gap-2">
+                <span className="px-2.5 py-0.5 rounded-full text-[10px] font-bold tracking-wider bg-amber-500/20 text-amber-300 border border-amber-400/30 uppercase">
+                  🎬 Movie Tour
+                </span>
+                <span className="text-xs text-slate-400">
+                  {movieTourUi.index + 1} / {movieTourUi.total}
+                </span>
+              </div>
+              <button
+                type="button"
+                onClick={() => switchCameraMode('chase')}
+                className="h-7 px-2.5 rounded-full bg-white/10 hover:bg-white/20 text-slate-300 text-xs font-semibold flex items-center gap-1 transition active:scale-95"
+                aria-label="Exit Movie Tour"
+              >
+                <span>✕ Exit</span>
+              </button>
+            </div>
+            <div className="font-bold text-sm sm:text-base text-amber-100">{movieTourUi.title}</div>
+            <div className="text-xs text-slate-300/80 mb-3 line-clamp-1">{movieTourUi.subtitle}</div>
 
+            {/* Tour Controls */}
+            <div className="flex items-center justify-between gap-1.5 pt-2 border-t border-white/10">
+              <button
+                type="button"
+                onClick={prevMovieScene}
+                className="h-8 px-3 rounded-full bg-slate-900 hover:bg-slate-800 border border-white/10 text-xs font-medium text-slate-200 active:scale-95 transition"
+                aria-label="Previous Scene"
+              >
+                ⏮️ Prev
+              </button>
+              <button
+                type="button"
+                onClick={toggleMoviePlay}
+                className="h-8 px-4 rounded-full bg-amber-500/20 hover:bg-amber-500/30 border border-amber-400/40 text-xs font-semibold text-amber-200 active:scale-95 transition"
+                aria-label={movieTourUi.isPlaying ? 'Pause Tour' : 'Play Tour'}
+              >
+                {movieTourUi.isPlaying ? '⏸️ Pause' : '▶️ Play'}
+              </button>
+              <button
+                type="button"
+                onClick={nextMovieScene}
+                className="h-8 px-3 rounded-full bg-slate-900 hover:bg-slate-800 border border-white/10 text-xs font-medium text-slate-200 active:scale-95 transition"
+                aria-label="Next Scene"
+              >
+                ⏭️ Next
+              </button>
+              <button
+                type="button"
+                onClick={toggleMovieSpeed}
+                className="h-8 px-2.5 rounded-full bg-slate-900 hover:bg-slate-800 border border-white/10 text-xs font-medium text-amber-300 active:scale-95 transition"
+                aria-label="Tour Speed"
+              >
+                {movieTourUi.speed}x
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
 
-      {/* WebGL Context Lost Safety Fallback */}
+      {/* 8. Free-Flight Recon Drone HUD */}
+      {cameraViewMode === 'drone' && (
+        <>
+          {/* Top Drone Status Bar */}
+          <div className="fixed top-14 left-1/2 -translate-x-1/2 z-30 pointer-events-auto flex items-center gap-2 px-4 py-2 rounded-full bg-slate-950/92 backdrop-blur-xl border border-cyan-400/40 shadow-2xl text-white text-xs">
+            <span className="w-2 h-2 rounded-full bg-cyan-400 animate-pulse" />
+            <span className="font-bold tracking-wider text-cyan-300 uppercase">🛸 Recon Drone</span>
+            <span className="text-slate-400">·</span>
+            <span className="tabular-nums font-mono text-cyan-100 font-semibold">{droneAltitudeUi}m</span>
+            <span className="text-slate-400">·</span>
+            <button
+              type="button"
+              onClick={() => switchCameraMode('chase')}
+              className="ml-1 h-6 px-2.5 rounded-full bg-rose-500/20 hover:bg-rose-500/30 border border-rose-400/30 text-rose-200 text-[11px] font-semibold transition active:scale-95"
+              aria-label="Exit Drone"
+            >
+              ✕ Exit
+            </button>
+          </div>
+
+          {/* Vertical Ascend / Descend Floating Touch Controls */}
+          <div className="fixed right-5 top-1/2 -translate-y-1/2 z-30 pointer-events-auto flex flex-col gap-3">
+            <button
+              type="button"
+              onPointerDown={(e) => {
+                e.preventDefault();
+                droneFlightRef.current.verticalVelocity = 16.0;
+              }}
+              onPointerUp={() => {
+                droneFlightRef.current.verticalVelocity = 0;
+              }}
+              onPointerLeave={() => {
+                droneFlightRef.current.verticalVelocity = 0;
+              }}
+              className="w-14 h-14 rounded-2xl bg-slate-950/90 hover:bg-cyan-950/90 active:bg-cyan-900 border border-cyan-400/50 backdrop-blur-xl shadow-2xl flex flex-col items-center justify-center text-cyan-300 select-none touch-none active:scale-95 transition"
+              aria-label="Ascend Drone"
+            >
+              <span className="text-lg leading-none font-black">▲</span>
+              <span className="text-[9px] font-bold tracking-wider uppercase mt-0.5">UP</span>
+            </button>
+            <button
+              type="button"
+              onPointerDown={(e) => {
+                e.preventDefault();
+                droneFlightRef.current.verticalVelocity = -16.0;
+              }}
+              onPointerUp={() => {
+                droneFlightRef.current.verticalVelocity = 0;
+              }}
+              onPointerLeave={() => {
+                droneFlightRef.current.verticalVelocity = 0;
+              }}
+              className="w-14 h-14 rounded-2xl bg-slate-950/90 hover:bg-cyan-950/90 active:bg-cyan-900 border border-cyan-400/50 backdrop-blur-xl shadow-2xl flex flex-col items-center justify-center text-cyan-300 select-none touch-none active:scale-95 transition"
+              aria-label="Descend Drone"
+            >
+              <span className="text-lg leading-none font-black">▼</span>
+              <span className="text-[9px] font-bold tracking-wider uppercase mt-0.5">DOWN</span>
+            </button>
+          </div>
+        </>
+      )}
+
+      {/* 9. Satellite Tactical Overhead HUD */}
+      {cameraViewMode === 'satellite' && (
+        <div className="fixed top-14 left-1/2 -translate-x-1/2 z-30 pointer-events-auto w-[94%] max-w-lg flex flex-col items-center gap-2">
+          {/* Top Satellite Bar */}
+          <div className="flex items-center gap-2.5 px-4 py-2 rounded-full bg-slate-950/92 backdrop-blur-xl border border-sky-400/40 shadow-2xl text-white text-xs">
+            <span className="w-2 h-2 rounded-full bg-sky-400 animate-pulse" />
+            <span className="font-bold tracking-wider text-sky-300 uppercase">🛰️ Satellite View</span>
+            <span className="text-slate-400">·</span>
+            <span className="tabular-nums font-mono text-sky-100 font-semibold">{satelliteZoomUi}m</span>
+            <span className="text-slate-400">·</span>
+            <button
+              type="button"
+              onClick={() => {
+                satellitePanRef.current.targetAltitude = THREE.MathUtils.clamp(
+                  satellitePanRef.current.targetAltitude - 35,
+                  50,
+                  280
+                );
+              }}
+              className="w-6 h-6 rounded-full bg-white/10 hover:bg-white/20 text-white font-bold flex items-center justify-center text-xs active:scale-95"
+              aria-label="Zoom In"
+            >
+              +
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                satellitePanRef.current.targetAltitude = THREE.MathUtils.clamp(
+                  satellitePanRef.current.targetAltitude + 35,
+                  50,
+                  280
+                );
+              }}
+              className="w-6 h-6 rounded-full bg-white/10 hover:bg-white/20 text-white font-bold flex items-center justify-center text-xs active:scale-95"
+              aria-label="Zoom Out"
+            >
+              −
+            </button>
+            <span className="text-slate-400">·</span>
+            <button
+              type="button"
+              onClick={() => switchCameraMode('chase')}
+              className="h-6 px-2.5 rounded-full bg-rose-500/20 hover:bg-rose-500/30 border border-rose-400/30 text-rose-200 text-[11px] font-semibold transition active:scale-95"
+              aria-label="Exit Satellite View"
+            >
+              ✕ Exit
+            </button>
+          </div>
+
+          {/* Quick-Jump Locations Bar */}
+          <div className="w-full flex items-center gap-1.5 overflow-x-auto pb-1 px-1 scrollbar-none justify-start sm:justify-center">
+            <button
+              type="button"
+              onClick={() => jumpSatelliteTo(0, 0, 140)}
+              className="shrink-0 px-3 py-1.5 rounded-full bg-slate-900/90 hover:bg-slate-800 border border-white/15 text-[11px] font-semibold text-slate-200 shadow-md active:scale-95 transition"
+            >
+              🏙️ Visions City
+            </button>
+            <button
+              type="button"
+              onClick={() => jumpSatelliteTo(99, 0, 110)}
+              className="shrink-0 px-3 py-1.5 rounded-full bg-slate-900/90 hover:bg-slate-800 border border-white/15 text-[11px] font-semibold text-slate-200 shadow-md active:scale-95 transition"
+            >
+              🌉 Golden Bridge
+            </button>
+            <button
+              type="button"
+              onClick={() => jumpSatelliteTo(198, 0, 140)}
+              className="shrink-0 px-3 py-1.5 rounded-full bg-slate-900/90 hover:bg-slate-800 border border-white/15 text-[11px] font-semibold text-slate-200 shadow-md active:scale-95 transition"
+            >
+              ⚡ J-Tech City
+            </button>
+            <button
+              type="button"
+              onClick={() => jumpSatelliteTo(99, -367.5, 160)}
+              className="shrink-0 px-3 py-1.5 rounded-full bg-slate-900/90 hover:bg-slate-800 border border-white/15 text-[11px] font-semibold text-slate-200 shadow-md active:scale-95 transition"
+            >
+              🌁 Skybridge
+            </button>
+            <button
+              type="button"
+              onClick={() => jumpSatelliteTo(0, -562, 130)}
+              className="shrink-0 px-3 py-1.5 rounded-full bg-slate-900/90 hover:bg-slate-800 border border-white/15 text-[11px] font-semibold text-slate-200 shadow-md active:scale-95 transition"
+            >
+              🌊 Canyon Falls
+            </button>
+            <button
+              type="button"
+              onClick={() => jumpSatelliteTo(0, -844, 140)}
+              className="shrink-0 px-3 py-1.5 rounded-full bg-slate-900/90 hover:bg-slate-800 border border-white/15 text-[11px] font-semibold text-slate-200 shadow-md active:scale-95 transition"
+            >
+              🍃 Konoha Village
+            </button>
+            <button
+              type="button"
+              onClick={() => jumpSatelliteTo(livePlayerPosRef.current.x, livePlayerPosRef.current.z, 120)}
+              className="shrink-0 px-3 py-1.5 rounded-full bg-emerald-950/90 hover:bg-emerald-900 border border-emerald-400/40 text-[11px] font-semibold text-emerald-200 shadow-md active:scale-95 transition"
+            >
+              📍 Player
+            </button>
+          </div>
+        </div>
+      )}
       {webglLost && (
         <div className="absolute inset-0 z-30 bg-slate-950/90 flex flex-col items-center justify-center p-6 text-center">
           <p className="font-display text-xl text-white mb-2">Restoring 3D Viewport...</p>

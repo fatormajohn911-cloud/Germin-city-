@@ -221,3 +221,14 @@ export interface ExplorerProfile {
   headgear?: ExplorerHeadgear;
   backGear?: ExplorerBackGear;
 }
+
+export type CameraViewMode =
+  | 'chase'
+  | 'vehicle'
+  | 'movie'
+  | 'drone'
+  | 'satellite'
+  | 'first_person'
+  | 'panoramic'
+  | 'sky'
+  | 'action';

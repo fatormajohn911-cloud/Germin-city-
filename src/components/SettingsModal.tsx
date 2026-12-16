@@ -9,6 +9,7 @@ import {
   Cloud,
   CloudRain,
   Compass,
+  Eye,
   FastForward,
   Flame,
   Layers,
@@ -33,6 +34,7 @@ import {
   BusControls,
   BusDriveMode,
   BusUiStatus,
+  CameraViewMode,
   GraphicsQuality,
   TimePhase,
   WeatherIntensity,
@@ -41,7 +43,7 @@ import {
 import { BUS_STOP_STATIONS } from './CityViewport3D';
 import { formatGameClock, getTimePhaseLabel, getWeatherLabel } from '../data/cityData';
 
-export type SettingsTab = 'main' | 'weather' | 'graphics' | 'time' | 'bus';
+export type SettingsTab = 'main' | 'weather' | 'graphics' | 'time' | 'bus' | 'camera';
 
 interface SettingsModalProps {
   isOpen: boolean;
@@ -65,6 +67,9 @@ interface SettingsModalProps {
   // Bus
   busStatus: BusUiStatus;
   busControls: BusControls | null;
+  // Camera
+  cameraMode: CameraViewMode;
+  onSelectCameraMode: (mode: CameraViewMode) => void;
 }
 
 export const SettingsModal: React.FC<SettingsModalProps> = ({
@@ -85,6 +90,8 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   onStartNewDay,
   busStatus,
   busControls,
+  cameraMode,
+  onSelectCameraMode,
 }) => {
   const [activeTab, setActiveTab] = useState<SettingsTab>('main');
   const [feedbackToast, setFeedbackToast] = useState<string | null>(null);
@@ -276,6 +283,31 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                     <p className="text-[11px] text-slate-400 truncate mt-0.5">
                       {busStatus.driveMode === 'auto_route' ? 'Auto Loop' : 'Manual Transit'} · 3D
                       Stations & Operating Controls
+                    </p>
+                  </div>
+                </div>
+                <ChevronRight className="w-4 h-4 text-slate-400 group-hover:text-amber-400 group-hover:translate-x-0.5 transition shrink-0" />
+              </button>
+
+              {/* 5. Camera Settings Section Card */}
+              <button
+                type="button"
+                onClick={() => setActiveTab('camera')}
+                className="w-full p-3.5 rounded-2xl bg-slate-900/80 hover:bg-slate-800/90 border border-white/10 hover:border-amber-400/40 text-left flex items-center justify-between gap-3 transition group active:scale-[0.99]"
+              >
+                <div className="flex items-center gap-3 min-w-0">
+                  <div className="w-10 h-10 rounded-xl bg-sky-400/15 border border-sky-400/30 flex items-center justify-center text-sky-400 shrink-0">
+                    <Compass className="w-5 h-5" />
+                  </div>
+                  <div className="min-w-0">
+                    <div className="text-xs font-bold text-white flex items-center gap-2">
+                      <span>Camera System</span>
+                      <span className="px-2 py-0.5 rounded-full text-[10px] font-semibold bg-sky-400/20 text-sky-300 uppercase tracking-wide">
+                        {cameraMode.replace('_', ' ')}
+                      </span>
+                    </div>
+                    <p className="text-[11px] text-slate-400 truncate mt-0.5">
+                      Walking, Vehicle, Movie Tour, Drone & Satellite
                     </p>
                   </div>
                 </div>
@@ -883,6 +915,62 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                     );
                   })}
                 </div>
+              </div>
+            </div>
+          )}
+
+          {/* ========================================================= */}
+          {/* TAB 5: CAMERA SETTINGS SUBMENU                            */}
+          {/* ========================================================= */}
+          {activeTab === 'camera' && (
+            <div className="space-y-3">
+              <label className="text-xs font-bold text-slate-200 uppercase tracking-wider block">
+                Camera Perspective & Modes
+              </label>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                {[
+                  { id: 'chase', label: 'Walking Camera', desc: 'Standard 3D third-person follow view', icon: Compass },
+                  { id: 'vehicle', label: 'Vehicle Camera', desc: 'GTA-style smooth car & bus driving view', icon: Navigation },
+                  { id: 'movie', label: 'Movie Camera', desc: 'Automatic cinematic tour of the world', icon: Play },
+                  { id: 'drone', label: 'Drone Camera', desc: 'Independent flying drone exploration', icon: Sparkles },
+                  { id: 'satellite', label: 'Satellite Camera', desc: 'High-altitude tactical overhead view', icon: Layers },
+                  { id: 'first_person', label: 'First-Person Camera', desc: 'Ninja POV eye-level perspective', icon: Eye },
+                  { id: 'panoramic', label: 'Panoramic Camera', desc: 'Wide scenic landscape view', icon: Compass },
+                  { id: 'sky', label: 'Sky Camera', desc: 'High vantage sky overview', icon: Cloud },
+                  { id: 'action', label: 'Action Camera', desc: 'Dynamic close-up tracking view', icon: Flame },
+                ].map((mode) => {
+                  const Icon = mode.icon;
+                  const isActive = cameraMode === mode.id;
+                  return (
+                    <button
+                      key={mode.id}
+                      type="button"
+                      onClick={() => {
+                        onSelectCameraMode(mode.id as CameraViewMode);
+                        showToast(`Camera switched to ${mode.label} 🎥`);
+                      }}
+                      className={`p-3 rounded-2xl border text-left flex items-start gap-3 transition active:scale-[0.99] ${
+                        isActive
+                          ? 'bg-amber-400/20 border-amber-400 text-white shadow-md shadow-amber-400/10'
+                          : 'bg-slate-900 border-white/15 text-slate-300 hover:bg-slate-800'
+                      }`}
+                    >
+                      <div className={`w-8 h-8 rounded-xl flex items-center justify-center shrink-0 border ${
+                        isActive ? 'bg-amber-400 text-slate-950 border-amber-300' : 'bg-white/10 border-white/10 text-slate-300'
+                      }`}>
+                        <Icon className="w-4 h-4" />
+                      </div>
+                      <div className="min-w-0 flex-1">
+                        <div className="text-xs font-bold text-white flex items-center justify-between">
+                          <span>{mode.label}</span>
+                          {isActive && <Check className="w-3.5 h-3.5 text-amber-400 shrink-0" />}
+                        </div>
+                        <p className="text-[10px] text-slate-400 truncate mt-0.5">{mode.desc}</p>
+                      </div>
+                    </button>
+                  );
+                })}
               </div>
             </div>
           )}
