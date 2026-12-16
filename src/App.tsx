@@ -29,8 +29,10 @@ import {
 import { CityViewport3D } from './components/CityViewport3D';
 import { VirtualJoystick } from './components/VirtualJoystick';
 import { SettingsModal } from './components/SettingsModal';
+import { AssetLibraryModal } from './components/AssetLibraryModal';
 import { MinimapButton } from './components/MinimapButton';
 import { WorldMapModal } from './components/WorldMapModal';
+import { AssetPreviewController, AssetPreviewSnapshot } from './types/assets';
 import { AudioManager, useAudioManager } from './audio/AudioManager';
 import { resolveApiUrl, safeApiFetchJson } from './utils/apiClient';
 import {
@@ -294,6 +296,38 @@ export default function App() {
 
   const [selectedBuildingId, setSelectedBuildingId] = useState<BuildingId | null>(null);
   const [isControlsDrawerOpen, setIsControlsDrawerOpen] = useState<boolean>(false);
+  const [isAssetLibraryOpen, setIsAssetLibraryOpen] = useState<boolean>(false);
+  const assetPreviewControllerRef = useRef<AssetPreviewController | null>(null);
+  const [assetPreviewSnapshot, setAssetPreviewSnapshot] = useState<AssetPreviewSnapshot>({
+    isOpen: false,
+    activeAssetId: null,
+    activeAssetName: null,
+    activeAssetPath: null,
+    status: 'idle',
+    progress: 0,
+    errorMessage: null,
+    bounds: null,
+    meshCount: 0,
+    skinnedMeshCount: 0,
+    materialCount: 0,
+    textureCount: 0,
+    triangleCount: 0,
+    boneNames: [],
+    clips: [],
+    playback: {
+      activeClipName: null,
+      isPlaying: false,
+      isPaused: false,
+      loopMode: 'repeat',
+      speed: 1.0,
+      currentTime: 0,
+      duration: 0,
+    },
+    showSkeleton: false,
+    autoRotate: true,
+    wireframe: false,
+    compatibilityNotes: [],
+  });
   const [cameraTargetOverride, setCameraTargetOverride] = useState<{ x: number; z: number } | null>(
     null
   );
@@ -890,6 +924,15 @@ export default function App() {
         busControls={busControlsRef.current}
         cameraMode={cameraMode}
         onSelectCameraMode={setCameraMode}
+        onOpenAssetLibrary={() => setIsAssetLibraryOpen(true)}
+      />
+
+      {/* 1b. Developer-Only 3D Asset Library & Model Inspector */}
+      <AssetLibraryModal
+        isOpen={isAssetLibraryOpen}
+        onClose={() => setIsAssetLibraryOpen(false)}
+        previewController={assetPreviewControllerRef.current}
+        previewSnapshot={assetPreviewSnapshot}
       />
 
       {/* 2. Full-Viewport 3D Three.js World */}
@@ -988,11 +1031,14 @@ export default function App() {
               })
             );
           }}
+          isAssetPreviewOpen={isAssetLibraryOpen}
+          assetPreviewControllerRef={assetPreviewControllerRef}
+          onAssetPreviewSnapshot={setAssetPreviewSnapshot}
         />
       </main>
 
-      {/* 3. Normal Gameplay Controls: Hidden during unobstructed Movie Tour and Recon Drone modes */}
-      {cameraMode !== 'movie' && cameraMode !== 'drone' && (
+      {/* 3. Normal Gameplay Controls: Hidden during unobstructed Movie Tour, Recon Drone & Asset Preview modes */}
+      {!isAssetLibraryOpen && cameraMode !== 'movie' && cameraMode !== 'drone' && (
         <>
           <MinimapButton
             playerPos={playerWorldPos}

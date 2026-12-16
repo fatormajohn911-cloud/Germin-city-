@@ -1,5 +1,5 @@
 {
-  "updatedAt": "2026-12-16T15:19:55.818Z",
+  "updatedAt": "2026-12-16T17:02:33.541Z",
   "explorerProfile": {
     "name": "Johnny",
     "skinColor": "#E5B887",
@@ -24,19 +24,19 @@
       "skinColor": "#4A2E1B",
       "scale": 1.04,
       "currentPosition": {
-        "x": -23.225239699292025,
-        "z": -19.80786911055105
+        "x": 8.803660907321287,
+        "z": -26.17801687017697
       },
       "targetPosition": {
-        "x": -23.225239699292025,
-        "z": -19.80786911055105
+        "x": 14.219626586233172,
+        "z": -27.275816693218303
       },
-      "rotationY": 0.23775938832609547,
-      "currentLocationId": "solaris_house",
+      "rotationY": 1.770783775223449,
+      "currentLocationId": "school",
       "sittingSpotId": null,
       "isMoving": false,
       "isSitting": false,
-      "isInsideHouse": true
+      "isInsideHouse": false
     },
     {
       "id": "npc_02",
@@ -49,19 +49,19 @@
       "skinColor": "#52321E",
       "scale": 1.06,
       "currentPosition": {
-        "x": 24.342460284408975,
-        "z": 20.78318269892165
+        "x": -13.79615407042415,
+        "z": 16.498470239438323
       },
       "targetPosition": {
-        "x": 24.342460284408975,
-        "z": 20.78318269892165
+        "x": -14.247425740517262,
+        "z": 16.256750526663257
       },
-      "rotationY": 3.0695631497995857,
-      "currentLocationId": "hearth_villa",
+      "rotationY": -2.062548736849876,
+      "currentLocationId": "cafe",
       "sittingSpotId": null,
       "isMoving": false,
       "isSitting": false,
-      "isInsideHouse": true
+      "isInsideHouse": false
     },
     {
       "id": "npc_03",
@@ -74,19 +74,19 @@
       "skinColor": "#8D5524",
       "scale": 0.98,
       "currentPosition": {
-        "x": -21.388959186111936,
-        "z": -17.936109244954892
+        "x": 10.530084167238602,
+        "z": -25.08736482079789
       },
       "targetPosition": {
-        "x": -21.50209432395196,
-        "z": -17.638623367441014
+        "x": 16.50014777460214,
+        "z": -25.47298651159737
       },
-      "rotationY": -2.287242222341848,
-      "currentLocationId": "solaris_house",
+      "rotationY": 1.6352992798413508,
+      "currentLocationId": "school",
       "sittingSpotId": null,
       "isMoving": false,
       "isSitting": false,
-      "isInsideHouse": true
+      "isInsideHouse": false
     },
     {
       "id": "npc_04",
@@ -99,19 +99,19 @@
       "skinColor": "#D4A373",
       "scale": 1,
       "currentPosition": {
-        "x": 20.842102998251125,
-        "z": -20.198019470626825
+        "x": -11.596012828613816,
+        "z": 15.31618608762307
       },
       "targetPosition": {
-        "x": 20.842102998251125,
-        "z": -20.198019470626825
+        "x": 2.2680496386444386,
+        "z": -2.5248080498133953
       },
-      "rotationY": 2.6699872477864246,
-      "currentLocationId": "lin_cottage",
+      "rotationY": 2.480978014631156,
+      "currentLocationId": "park",
       "sittingSpotId": null,
       "isMoving": false,
       "isSitting": false,
-      "isInsideHouse": true
+      "isInsideHouse": false
     },
     {
       "id": "npc_05",
@@ -124,19 +124,19 @@
       "skinColor": "#E0AC69",
       "scale": 0.98,
       "currentPosition": {
-        "x": 24.1965595086959,
-        "z": -19.031734086882192
+        "x": 19.40950850968555,
+        "z": -24.468508247277683
       },
       "targetPosition": {
-        "x": 23.97631287612209,
-        "z": -19.08029825113531
+        "x": 18.861523125737232,
+        "z": -24.016731156859954
       },
-      "rotationY": 3.0409588151752627,
-      "currentLocationId": "lin_cottage",
+      "rotationY": -0.8813339065067588,
+      "currentLocationId": "school",
       "sittingSpotId": null,
       "isMoving": false,
       "isSitting": false,
-      "isInsideHouse": true
+      "isInsideHouse": false
     },
     {
       "id": "npc_06",
@@ -149,14 +149,14 @@
       "skinColor": "#4A2E1B",
       "scale": 1.05,
       "currentPosition": {
-        "x": 186.3020215587589,
-        "z": -32.941478912087696
+        "x": 185.50872448459987,
+        "z": -33.17594041733921
       },
       "targetPosition": {
-        "x": 186.3020215587589,
-        "z": -32.941478912087696
+        "x": 185.50872448459987,
+        "z": -33.17594041733921
       },
-      "rotationY": -1.4789252315031927,
+      "rotationY": -2.129248031297524,
       "currentLocationId": "alie_villa",
       "sittingSpotId": null,
       "isMoving": false,
@@ -174,14 +174,14 @@
       "skinColor": "#52321E",
       "scale": 1.04,
       "currentPosition": {
-        "x": 238.62090734375164,
-        "z": -16.102388287175657
+        "x": 237.86264786611272,
+        "z": -15.607463080660876
       },
       "targetPosition": {
-        "x": 238.62090734375164,
-        "z": -16.102388287175657
+        "x": 237.86264786611272,
+        "z": -15.607463080660876
       },
-      "rotationY": -2.7544812608763585,
+      "rotationY": -1.3006623130219672,
       "currentLocationId": "joseph_loft",
       "sittingSpotId": null,
       "isMoving": false,
@@ -199,14 +199,14 @@
       "skinColor": "#8D5524",
       "scale": 1,
       "currentPosition": {
-        "x": 156.7348026631583,
-        "z": -16.03498009630972
+        "x": 156.02871044266647,
+        "z": -16.695226802386056
       },
       "targetPosition": {
-        "x": 156.7348026631583,
-        "z": -16.03498009630972
+        "x": 156.02871044266647,
+        "z": -16.695226802386056
       },
-      "rotationY": -0.6054668238683258,
+      "rotationY": -1.3671274505232358,
       "currentLocationId": "iysha_bungalow",
       "sittingSpotId": null,
       "isMoving": false,
@@ -224,14 +224,14 @@
       "skinColor": "#4A2E1B",
       "scale": 0.99,
       "currentPosition": {
-        "x": 154.0456526874653,
-        "z": 14.20407114250452
+        "x": 153.40767888657234,
+        "z": 14.902716538934783
       },
       "targetPosition": {
-        "x": 154.0456526874653,
-        "z": 14.20407114250452
+        "x": 153.40767888657234,
+        "z": 14.902716538934783
       },
-      "rotationY": -2.3466562263586965,
+      "rotationY": -2.252443930882315,
       "currentLocationId": "amie_manor",
       "sittingSpotId": null,
       "isMoving": false,
@@ -249,14 +249,14 @@
       "skinColor": "#52321E",
       "scale": 1.01,
       "currentPosition": {
-        "x": 239.35547138270084,
-        "z": 16.75072623743702
+        "x": 238.80002831674275,
+        "z": 16.147986593699418
       },
       "targetPosition": {
-        "x": 239.35547138270084,
-        "z": 16.75072623743702
+        "x": 238.80002831674275,
+        "z": 16.147986593699418
       },
-      "rotationY": -0.9608671747121118,
+      "rotationY": -0.576880030647817,
       "currentLocationId": "hawa_sanctuary",
       "sittingSpotId": null,
       "isMoving": false,
@@ -274,14 +274,14 @@
       "skinColor": "#F5CBA7",
       "scale": 1.03,
       "currentPosition": {
-        "x": 2.366296013404415,
-        "z": -942.5996544949193
+        "x": 1.9059315653922975,
+        "z": -942.2086885484467
       },
       "targetPosition": {
-        "x": 2.366296013404415,
-        "z": -942.5996544949193
+        "x": 1.9059315653922975,
+        "z": -942.2086885484467
       },
-      "rotationY": -1.8991112561988652,
+      "rotationY": -2.7526578690418737,
       "currentLocationId": "hokage_mansion",
       "sittingSpotId": null,
       "isMoving": false,
@@ -299,12 +299,12 @@
       "skinColor": "#F5D6C6",
       "scale": 1.04,
       "currentPosition": {
-        "x": 99.78014111926511,
+        "x": 99.54452453972091,
         "z": 0
       },
       "targetPosition": {
-        "x": 99.78014111926511,
-        "z": -941.4666921171076
+        "x": 99.42525527362614,
+        "z": -941.5707268400329
       },
       "rotationY": -1.5707963267948966,
       "currentLocationId": "uchiha_clan_compound",
@@ -324,14 +324,14 @@
       "skinColor": "#F5D6C6",
       "scale": 0.99,
       "currentPosition": {
-        "x": -64.30104699486829,
-        "z": -900.3644405883532
+        "x": -64.54243709588084,
+        "z": -900.5673362396416
       },
       "targetPosition": {
-        "x": -64.30104699486829,
-        "z": -900.3644405883532
+        "x": -64.54243709588084,
+        "z": -900.5673362396416
       },
-      "rotationY": -1.1841244115637954,
+      "rotationY": -3.043064324683557,
       "currentLocationId": "ninja_academy",
       "sittingSpotId": null,
       "isMoving": false,
@@ -349,14 +349,14 @@
       "skinColor": "#F5D6C6",
       "scale": 1.05,
       "currentPosition": {
-        "x": -31.60396663306509,
-        "z": -827.4476739957463
+        "x": 18.00121097144794,
+        "z": -823.9378198692326
       },
       "targetPosition": {
-        "x": -63.157588868125295,
-        "z": -845.6129958042976
+        "x": -63.5351158079484,
+        "z": -844.1612937348142
       },
-      "rotationY": -2.093154171163989,
+      "rotationY": -1.8139202310183633,
       "currentLocationId": "training_grounds",
       "sittingSpotId": null,
       "isMoving": false,
@@ -405,7 +405,7 @@
       "createdAtTime": "09:25 AM"
     }
   ],
-  "weather": "sunny",
+  "weather": "cloudy",
   "weatherIntensity": "heavy",
-  "dayNumber": 55
+  "dayNumber": 57
 }

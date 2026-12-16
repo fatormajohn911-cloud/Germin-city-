@@ -1,0 +1,6 @@
+{
+  "schemaVersion": 1,
+  "assetRoot": "/assets",
+  "description": "Germin City 3D Asset Manifest. Register local .glb or .gltf models and animation packs placed under public/assets/.",
+  "assets": []
+}

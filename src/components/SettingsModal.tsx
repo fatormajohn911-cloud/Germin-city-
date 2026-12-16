@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import {
   ArrowLeft,
+  Box,
   Bus,
   Calendar,
   Check,
@@ -70,6 +71,8 @@ interface SettingsModalProps {
   // Camera
   cameraMode: CameraViewMode;
   onSelectCameraMode: (mode: CameraViewMode) => void;
+  // Developer Asset Library
+  onOpenAssetLibrary?: () => void;
 }
 
 export const SettingsModal: React.FC<SettingsModalProps> = ({
@@ -92,6 +95,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   busControls,
   cameraMode,
   onSelectCameraMode,
+  onOpenAssetLibrary,
 }) => {
   const [activeTab, setActiveTab] = useState<SettingsTab>('main');
   const [feedbackToast, setFeedbackToast] = useState<string | null>(null);
@@ -313,6 +317,36 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                 </div>
                 <ChevronRight className="w-4 h-4 text-slate-400 group-hover:text-amber-400 group-hover:translate-x-0.5 transition shrink-0" />
               </button>
+
+              {/* 6. Developer 3D Asset Library Card */}
+              {onOpenAssetLibrary && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    handleClose();
+                    onOpenAssetLibrary();
+                  }}
+                  className="w-full p-3.5 rounded-2xl bg-slate-900/80 hover:bg-slate-800/90 border border-white/10 hover:border-sky-400/40 text-left flex items-center justify-between gap-3 transition group active:scale-[0.99]"
+                >
+                  <div className="flex items-center gap-3 min-w-0">
+                    <div className="w-10 h-10 rounded-xl bg-sky-500/15 border border-sky-400/30 flex items-center justify-center text-sky-400 shrink-0">
+                      <Box className="w-5 h-5" />
+                    </div>
+                    <div className="min-w-0">
+                      <div className="text-xs font-bold text-white flex items-center gap-2">
+                        <span>3D Asset Library</span>
+                        <span className="text-[10px] font-mono text-sky-300 uppercase">
+                          Dev Tool
+                        </span>
+                      </div>
+                      <p className="text-[11px] text-slate-400 truncate mt-0.5">
+                        Inspect GLB / GLTF models & test animation clips
+                      </p>
+                    </div>
+                  </div>
+                  <ChevronRight className="w-4 h-4 text-slate-400 group-hover:text-sky-400 group-hover:translate-x-0.5 transition shrink-0" />
+                </button>
+              )}
             </div>
           )}
 

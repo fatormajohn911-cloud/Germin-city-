@@ -92,6 +92,16 @@ import {
   VehicleMarkerPose,
 } from '../utils/worldMapNavigation';
 import { createSignboardToolkit } from '../utils/worldSignboardBuilder';
+import {
+  AnimationLoopMode,
+  AssetManifestEntry,
+  AssetPreviewController,
+  AssetPreviewSnapshot,
+  InstantiatedAsset,
+  SkeletonCompatibilityReport,
+} from '../types/assets';
+import { disposeObject3DResources, gltfAssetLoader } from '../utils/gltfAssetLoader';
+import { GltfAnimationManager } from '../utils/gltfAnimationManager';
 
 export type { CameraViewMode };
 
@@ -169,6 +179,9 @@ interface CityViewport3DProps {
     car: VehicleMarkerPose;
     bus: VehicleMarkerPose;
   }) => void;
+  isAssetPreviewOpen?: boolean;
+  assetPreviewControllerRef?: React.MutableRefObject<AssetPreviewController | null>;
+  onAssetPreviewSnapshot?: (snapshot: AssetPreviewSnapshot) => void;
 }
 
 export interface BusStopStationDef {
@@ -403,6 +416,9 @@ export const CityViewport3D: React.FC<CityViewport3DProps> = ({
   onVehiclePositionsChange,
   cameraMode,
   onCameraModeChange,
+  isAssetPreviewOpen = false,
+  assetPreviewControllerRef,
+  onAssetPreviewSnapshot,
 }) => {
   const mountRef = useRef<HTMLDivElement | null>(null);
   const [webglLost, setWebglLost] = useState(false);
@@ -783,6 +799,9 @@ export const CityViewport3D: React.FC<CityViewport3DProps> = ({
   const isCarAutopilotActiveRef = useRef<boolean>(isCarAutopilotActive);
   isCarAutopilotActiveRef.current = isCarAutopilotActive;
 
+  const isAssetPreviewOpenRef = useRef<boolean>(isAssetPreviewOpen);
+  isAssetPreviewOpenRef.current = isAssetPreviewOpen;
+
   const rendererRef = useRef<THREE.WebGLRenderer | null>(null);
   const dirLightRef = useRef<THREE.DirectionalLight | null>(null);
 
@@ -805,6 +824,7 @@ export const CityViewport3D: React.FC<CityViewport3DProps> = ({
     onOpenWorldMap,
     onVehiclePositionsChange,
     onCameraModeChange,
+    onAssetPreviewSnapshot,
   });
   callbacksRef.current = {
     onSelectCharacter,
@@ -825,6 +845,7 @@ export const CityViewport3D: React.FC<CityViewport3DProps> = ({
     onOpenWorldMap,
     onVehiclePositionsChange,
     onCameraModeChange,
+    onAssetPreviewSnapshot,
   };
 
   // Dynamically apply Graphics Quality changes (Low / Medium / High) without recreating the scene
@@ -1168,6 +1189,473 @@ export const CityViewport3D: React.FC<CityViewport3DProps> = ({
     // 2. High-Definition Procedural PBR Textures & Sky Environment Reflection Map
     const skyEnvTex = createSkyEnvTexture();
     scene.environment = skyEnvTex;
+
+    // 2b. Isolated 3D Asset Preview Stage (shares existing WebGLRenderer without touching the world scene)
+    const previewScene = new THREE.Scene();
+    previewScene.background = new THREE.Color('#0f172a');
+    previewScene.environment = skyEnvTex;
+
+    const previewCamera = new THREE.PerspectiveCamera(
+      38,
+      container.clientWidth / Math.max(1, container.clientHeight),
+      0.05,
+      250
+    );
+
+    const previewHemiLight = new THREE.HemisphereLight('#f8fafc', '#1e293b', 1.2);
+    previewHemiLight.position.set(0, 12, 0);
+    previewScene.add(previewHemiLight);
+
+    const previewKeyLight = new THREE.DirectionalLight('#fffbeb', 1.85);
+    previewKeyLight.position.set(4.5, 7.5, 5.5);
+    previewScene.add(previewKeyLight);
+
+    const previewRimLight = new THREE.DirectionalLight('#38bdf8', 0.95);
+    previewRimLight.position.set(-5.0, 4.5, -5.0);
+    previewScene.add(previewRimLight);
+
+    const previewGrid = new THREE.GridHelper(10, 20, '#334155', '#1e293b');
+    previewScene.add(previewGrid);
+
+    const previewPedestalGeo = new THREE.CylinderGeometry(1.5, 1.65, 0.14, 48);
+    const previewPedestalMat = new THREE.MeshStandardMaterial({
+      color: '#1e293b',
+      roughness: 0.45,
+      metalness: 0.35,
+    });
+    const previewPedestal = new THREE.Mesh(previewPedestalGeo, previewPedestalMat);
+    previewPedestal.position.y = -0.07;
+    previewScene.add(previewPedestal);
+
+    const previewPedestalRingGeo = new THREE.RingGeometry(1.46, 1.5, 48);
+    const previewPedestalRingMat = new THREE.MeshBasicMaterial({
+      color: '#38bdf8',
+      transparent: true,
+      opacity: 0.45,
+      side: THREE.DoubleSide,
+    });
+    const previewPedestalRing = new THREE.Mesh(previewPedestalRingGeo, previewPedestalRingMat);
+    previewPedestalRing.rotation.x = -Math.PI / 2;
+    previewPedestalRing.position.y = 0.002;
+    previewScene.add(previewPedestalRing);
+
+    const previewModelHolder = new THREE.Group();
+    previewScene.add(previewModelHolder);
+
+    const previewOrbit = {
+      azimuth: 0.45,
+      polar: 1.18,
+      distance: 4.2,
+      defaultDistance: 4.2,
+      targetY: 0.9,
+      defaultTargetY: 0.9,
+      autoRotate: true,
+    };
+
+    let previewInstance: InstantiatedAsset | null = null;
+    let previewAnimationManager: GltfAnimationManager | null = null;
+    let previewSkeletonHelper: THREE.SkeletonHelper | null = null;
+    let previewShowSkeleton = false;
+    let previewWireframe = false;
+    let previewLoadToken = 0;
+
+    const createEmptyPreviewSnapshot = (): AssetPreviewSnapshot => ({
+      isOpen: isAssetPreviewOpenRef.current,
+      activeAssetId: null,
+      activeAssetName: null,
+      activeAssetPath: null,
+      status: 'idle',
+      progress: 0,
+      errorMessage: null,
+      bounds: null,
+      meshCount: 0,
+      skinnedMeshCount: 0,
+      materialCount: 0,
+      textureCount: 0,
+      triangleCount: 0,
+      boneNames: [],
+      clips: [],
+      playback: {
+        activeClipName: null,
+        isPlaying: false,
+        isPaused: false,
+        loopMode: 'repeat',
+        speed: 1.0,
+        currentTime: 0,
+        duration: 0,
+      },
+      showSkeleton: previewShowSkeleton,
+      autoRotate: previewOrbit.autoRotate,
+      wireframe: previewWireframe,
+      compatibilityNotes: [],
+    });
+
+    let previewState: AssetPreviewSnapshot = createEmptyPreviewSnapshot();
+
+    const emitPreviewSnapshot = () => {
+      callbacksRef.current.onAssetPreviewSnapshot?.({
+        ...previewState,
+        isOpen: isAssetPreviewOpenRef.current,
+        boneNames: [...previewState.boneNames],
+        clips: [...previewState.clips],
+        playback: { ...previewState.playback },
+        compatibilityNotes: [...previewState.compatibilityNotes],
+      });
+    };
+
+    const applyWireframeToPreview = (enabled: boolean) => {
+      if (!previewInstance) return;
+      previewInstance.modelRoot.traverse((obj) => {
+        const mesh = obj as THREE.Mesh;
+        if (mesh.isMesh && mesh.material) {
+          const mats = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
+          for (const mat of mats) {
+            if ('wireframe' in mat) {
+              (mat as THREE.MeshStandardMaterial).wireframe = enabled;
+            }
+          }
+        }
+      });
+    };
+
+    const clearActivePreviewResources = (evictCache: boolean) => {
+      if (previewAnimationManager) {
+        previewAnimationManager.dispose();
+        previewAnimationManager = null;
+      }
+      if (previewSkeletonHelper) {
+        previewScene.remove(previewSkeletonHelper);
+        previewSkeletonHelper.dispose();
+        previewSkeletonHelper = null;
+      }
+      if (previewInstance) {
+        const cacheKey = previewInstance.cacheKey;
+        previewModelHolder.remove(previewInstance.root);
+        disposeObject3DResources(previewInstance.root, {
+          disposeGeometriesAndMaterials: false,
+          disposeMaterialsOnly: true,
+        });
+        previewInstance = null;
+        if (evictCache) {
+          gltfAssetLoader.evictCachedAsset(cacheKey);
+        }
+      }
+    };
+
+    const previewController: AssetPreviewController = {
+      loadAssetForPreview: async (entry: AssetManifestEntry) => {
+        if (entry.category.startsWith('animation_')) {
+          if (previewInstance && previewAnimationManager) {
+            await previewController.loadSeparateAnimationForPreview(entry);
+            return;
+          }
+          previewState = {
+            ...createEmptyPreviewSnapshot(),
+            activeAssetId: entry.id,
+            activeAssetName: entry.name,
+            activeAssetPath: entry.path,
+            status: 'error',
+            errorMessage:
+              'Standalone animation file selected. Load a character or vehicle model first, then click Attach Anim on this file.',
+          };
+          emitPreviewSnapshot();
+          return;
+        }
+
+        const myToken = ++previewLoadToken;
+        clearActivePreviewResources(false);
+
+        previewState = {
+          ...createEmptyPreviewSnapshot(),
+          activeAssetId: entry.id,
+          activeAssetName: entry.name,
+          activeAssetPath: entry.path,
+          status: 'loading',
+          progress: 0.05,
+        };
+        emitPreviewSnapshot();
+
+        try {
+          const template = await gltfAssetLoader.loadTemplate(entry.path, {
+            onProgress: (fraction) => {
+              if (myToken !== previewLoadToken) return;
+              previewState = {
+                ...previewState,
+                progress: Math.max(0.05, Math.min(0.98, fraction)),
+              };
+              emitPreviewSnapshot();
+            },
+          });
+
+          if (myToken !== previewLoadToken) return;
+
+          const defaultTargetHeight = entry.category.startsWith('character_')
+            ? 1.75
+            : entry.category.startsWith('vehicle_')
+            ? 1.85
+            : undefined;
+
+          const instance = gltfAssetLoader.instantiateFromTemplate(template, {
+            targetHeightMeters: entry.targetHeightMeters ?? defaultTargetHeight,
+            scale: entry.scale ?? 1,
+            groundAtZero: true,
+            centerXZ: true,
+            castShadow: true,
+            receiveShadow: true,
+            cloneMaterials: true,
+          });
+
+          if (myToken !== previewLoadToken) {
+            disposeObject3DResources(instance.root, {
+              disposeGeometriesAndMaterials: false,
+              disposeMaterialsOnly: true,
+            });
+            return;
+          }
+
+          previewInstance = instance;
+          previewModelHolder.add(instance.root);
+          applyWireframeToPreview(previewWireframe);
+
+          const maxDim = Math.max(
+            0.8,
+            instance.bounds.scaledSize.x,
+            instance.bounds.scaledSize.y,
+            instance.bounds.scaledSize.z
+          );
+          const fitDist = THREE.MathUtils.clamp(maxDim * 2.15, 2.2, 18.0);
+          const fitTargetY = Math.max(0.35, instance.bounds.scaledSize.y * 0.5);
+          previewOrbit.azimuth = 0.45;
+          previewOrbit.polar = 1.18;
+          previewOrbit.distance = fitDist;
+          previewOrbit.defaultDistance = fitDist;
+          previewOrbit.targetY = fitTargetY;
+          previewOrbit.defaultTargetY = fitTargetY;
+
+          if (instance.boneNames.length > 0 || instance.skinnedMeshCount > 0) {
+            previewSkeletonHelper = new THREE.SkeletonHelper(instance.modelRoot);
+            previewSkeletonHelper.visible = previewShowSkeleton;
+            previewScene.add(previewSkeletonHelper);
+          }
+
+          previewAnimationManager = new GltfAnimationManager(
+            instance.modelRoot,
+            instance.clips,
+            entry.name
+          );
+          const clips = previewAnimationManager.listClips();
+          if (clips.length > 0) {
+            previewAnimationManager.play(clips[0].name, {
+              loopMode: 'repeat',
+              speed: 1.0,
+              crossFadeSec: 0,
+            });
+          }
+
+          previewState = {
+            ...previewState,
+            status: 'ready',
+            progress: 1,
+            errorMessage: null,
+            bounds: instance.bounds,
+            meshCount: instance.meshCount,
+            skinnedMeshCount: instance.skinnedMeshCount,
+            materialCount: instance.materialCount,
+            textureCount: instance.textureCount,
+            triangleCount: instance.triangleCount,
+            boneNames: instance.boneNames,
+            clips,
+            playback: previewAnimationManager.getPlaybackState(),
+            compatibilityNotes:
+              clips.length > 0
+                ? [`Loaded ${clips.length} embedded animation clip(s).`]
+                : ['Static model loaded (no embedded animation clips found).'],
+          };
+          emitPreviewSnapshot();
+        } catch (err) {
+          if (myToken !== previewLoadToken) return;
+          previewState = {
+            ...createEmptyPreviewSnapshot(),
+            activeAssetId: entry.id,
+            activeAssetName: entry.name,
+            activeAssetPath: entry.path,
+            status: 'error',
+            progress: 0,
+            errorMessage: err instanceof Error ? err.message : String(err),
+          };
+          emitPreviewSnapshot();
+        }
+      },
+
+      loadSeparateAnimationForPreview: async (animEntry: AssetManifestEntry) => {
+        if (!previewInstance || !previewAnimationManager) {
+          previewState = {
+            ...previewState,
+            compatibilityNotes: [
+              'Load a character or vehicle model first before attaching a separate animation file.',
+              ...previewState.compatibilityNotes,
+            ].slice(0, 8),
+          };
+          emitPreviewSnapshot();
+          return null;
+        }
+
+        try {
+          const { clips } = await gltfAssetLoader.loadAnimationClips(animEntry.path);
+          if (clips.length === 0) {
+            previewState = {
+              ...previewState,
+              compatibilityNotes: [
+                `No animation clips found inside "${animEntry.path}".`,
+                ...previewState.compatibilityNotes,
+              ].slice(0, 8),
+            };
+            emitPreviewSnapshot();
+            return null;
+          }
+
+          let primaryReport: SkeletonCompatibilityReport | null = null;
+          let firstAttachedClipName: string | null = null;
+          const newNotes: string[] = [];
+
+          for (const clip of clips) {
+            const { attachedName, report } = previewAnimationManager.attachExternalClip(
+              clip,
+              animEntry.name
+            );
+            if (!primaryReport) primaryReport = report;
+            if (attachedName && !firstAttachedClipName) {
+              firstAttachedClipName = attachedName;
+            }
+            newNotes.push(`[${animEntry.name}] ${report.message}`);
+          }
+
+          if (firstAttachedClipName) {
+            previewAnimationManager.play(firstAttachedClipName, {
+              loopMode: previewState.playback.loopMode,
+              speed: previewState.playback.speed,
+              crossFadeSec: 0.25,
+            });
+          }
+
+          previewState = {
+            ...previewState,
+            clips: previewAnimationManager.listClips(),
+            playback: previewAnimationManager.getPlaybackState(),
+            compatibilityNotes: [...newNotes, ...previewState.compatibilityNotes].slice(0, 8),
+          };
+          emitPreviewSnapshot();
+          return primaryReport;
+        } catch (err) {
+          const msg = err instanceof Error ? err.message : String(err);
+          previewState = {
+            ...previewState,
+            compatibilityNotes: [`Failed loading "${animEntry.path}": ${msg}`, ...previewState.compatibilityNotes].slice(0, 8),
+          };
+          emitPreviewSnapshot();
+          return null;
+        }
+      },
+
+      unloadPreview: (evictCache = true) => {
+        previewLoadToken++;
+        clearActivePreviewResources(evictCache);
+        previewState = createEmptyPreviewSnapshot();
+        emitPreviewSnapshot();
+      },
+
+      playClip: (clipName, options) => {
+        if (!previewAnimationManager) return;
+        previewAnimationManager.play(clipName, options);
+        previewState = {
+          ...previewState,
+          playback: previewAnimationManager.getPlaybackState(),
+        };
+        emitPreviewSnapshot();
+      },
+
+      stopClip: () => {
+        if (!previewAnimationManager) return;
+        previewAnimationManager.stop();
+        previewState = {
+          ...previewState,
+          playback: previewAnimationManager.getPlaybackState(),
+        };
+        emitPreviewSnapshot();
+      },
+
+      togglePauseClip: () => {
+        if (!previewAnimationManager) return;
+        previewAnimationManager.togglePause();
+        previewState = {
+          ...previewState,
+          playback: previewAnimationManager.getPlaybackState(),
+        };
+        emitPreviewSnapshot();
+      },
+
+      setPlaybackSpeed: (speed: number) => {
+        if (!previewAnimationManager) return;
+        previewAnimationManager.setSpeed(speed);
+        previewState = {
+          ...previewState,
+          playback: previewAnimationManager.getPlaybackState(),
+        };
+        emitPreviewSnapshot();
+      },
+
+      setLoopMode: (mode: AnimationLoopMode) => {
+        if (!previewAnimationManager) return;
+        previewAnimationManager.setLoopMode(mode);
+        previewState = {
+          ...previewState,
+          playback: previewAnimationManager.getPlaybackState(),
+        };
+        emitPreviewSnapshot();
+      },
+
+      setShowSkeleton: (show: boolean) => {
+        previewShowSkeleton = show;
+        if (previewSkeletonHelper) {
+          previewSkeletonHelper.visible = show;
+        }
+        previewState = { ...previewState, showSkeleton: show };
+        emitPreviewSnapshot();
+      },
+
+      setAutoRotate: (autoRotate: boolean) => {
+        previewOrbit.autoRotate = autoRotate;
+        previewState = { ...previewState, autoRotate };
+        emitPreviewSnapshot();
+      },
+
+      setWireframe: (wireframe: boolean) => {
+        previewWireframe = wireframe;
+        applyWireframeToPreview(wireframe);
+        previewState = { ...previewState, wireframe };
+        emitPreviewSnapshot();
+      },
+
+      resetCamera: () => {
+        previewOrbit.azimuth = 0.45;
+        previewOrbit.polar = 1.18;
+        previewOrbit.distance = previewOrbit.defaultDistance;
+        previewOrbit.targetY = previewOrbit.defaultTargetY;
+      },
+
+      getSnapshot: () => ({
+        ...previewState,
+        isOpen: isAssetPreviewOpenRef.current,
+        boneNames: [...previewState.boneNames],
+        clips: [...previewState.clips],
+        playback: { ...previewState.playback },
+        compatibilityNotes: [...previewState.compatibilityNotes],
+      }),
+    };
+
+    if (assetPreviewControllerRef) {
+      assetPreviewControllerRef.current = previewController;
+    }
 
     const grassTex = createGrassTexture();
     const neoCityGroundTex = createNeoCityGroundTexture();
@@ -8836,6 +9324,15 @@ export const CityViewport3D: React.FC<CityViewport3DProps> = ({
           isDraggingCamera = true;
         }
         if (isDraggingCamera) {
+          if (isAssetPreviewOpenRef.current) {
+            previewOrbit.azimuth -= dx * 0.009;
+            previewOrbit.polar = THREE.MathUtils.clamp(
+              previewOrbit.polar + dy * 0.007,
+              0.18,
+              Math.PI * 0.48
+            );
+            return;
+          }
           if (cameraViewModeRef.current === 'satellite') {
             satellitePanRef.current.x -= dx * (satellitePanRef.current.altitude * 0.0016);
             satellitePanRef.current.z -= dy * (satellitePanRef.current.altitude * 0.0016);
@@ -8859,7 +9356,16 @@ export const CityViewport3D: React.FC<CityViewport3DProps> = ({
         isDraggingCamera = true;
         const pts = Array.from(activePointers.values());
         const dist = Math.hypot(pts[0].x - pts[1].x, pts[0].y - pts[1].y);
-        if (cameraViewModeRef.current === 'satellite') {
+        if (isAssetPreviewOpenRef.current) {
+          if (prevPinchDist > 0) {
+            const delta = prevPinchDist - dist;
+            previewOrbit.distance = THREE.MathUtils.clamp(
+              previewOrbit.distance + delta * 0.025,
+              1.2,
+              24.0
+            );
+          }
+        } else if (cameraViewModeRef.current === 'satellite') {
           if (prevPinchDist > 0) {
             const delta = prevPinchDist - dist;
             satellitePanRef.current.targetAltitude = THREE.MathUtils.clamp(
@@ -8884,6 +9390,11 @@ export const CityViewport3D: React.FC<CityViewport3DProps> = ({
     const onPointerUp = (e: PointerEvent) => {
       activePointers.delete(e.pointerId);
       if (activePointers.size < 2) prevPinchDist = 0;
+
+      if (isAssetPreviewOpenRef.current) {
+        isDraggingCamera = false;
+        return;
+      }
 
       const elapsed = performance.now() - pointerDownPos.time;
       const moveDist = Math.hypot(e.clientX - pointerDownPos.x, e.clientY - pointerDownPos.y);
@@ -9045,6 +9556,14 @@ export const CityViewport3D: React.FC<CityViewport3DProps> = ({
 
     const onWheel = (e: WheelEvent) => {
       e.preventDefault();
+      if (isAssetPreviewOpenRef.current) {
+        previewOrbit.distance = THREE.MathUtils.clamp(
+          previewOrbit.distance + e.deltaY * 0.008,
+          1.2,
+          24.0
+        );
+        return;
+      }
       if (cameraViewModeRef.current === 'satellite') {
         satellitePanRef.current.targetAltitude = THREE.MathUtils.clamp(
           satellitePanRef.current.targetAltitude + e.deltaY * 0.08,
@@ -9075,6 +9594,8 @@ export const CityViewport3D: React.FC<CityViewport3DProps> = ({
       cachedViewportH = Math.max(1, container.clientHeight);
       camera.aspect = cachedViewportW / cachedViewportH;
       camera.updateProjectionMatrix();
+      previewCamera.aspect = cachedViewportW / cachedViewportH;
+      previewCamera.updateProjectionMatrix();
       renderer.setSize(cachedViewportW, cachedViewportH);
       renderer.shadowMap.needsUpdate = true;
     };
@@ -9165,6 +9686,34 @@ export const CityViewport3D: React.FC<CityViewport3DProps> = ({
       frameCounter++;
       const dt = Math.min(0.05, clock.getDelta());
       const elapsed = clock.getElapsedTime();
+
+      // Isolated 3D Asset Preview Stage loop (completely pauses/isolates main world simulation & input)
+      if (isAssetPreviewOpenRef.current) {
+        if (previewAnimationManager) {
+          previewAnimationManager.update(dt);
+        }
+        if (previewOrbit.autoRotate && !isDraggingCamera && previewInstance) {
+          previewOrbit.azimuth += dt * 0.45;
+        }
+        const pHoriz = Math.sin(previewOrbit.polar) * previewOrbit.distance;
+        previewCamera.position.set(
+          Math.sin(previewOrbit.azimuth) * pHoriz,
+          previewOrbit.targetY + Math.cos(previewOrbit.polar) * previewOrbit.distance,
+          Math.cos(previewOrbit.azimuth) * pHoriz
+        );
+        previewCamera.lookAt(0, previewOrbit.targetY, 0);
+
+        if (previewAnimationManager && frameCounter % 6 === 0) {
+          const pb = previewAnimationManager.getPlaybackState();
+          if (pb.isPlaying || pb.currentTime !== previewState.playback.currentTime) {
+            previewState = { ...previewState, playback: pb };
+            emitPreviewSnapshot();
+          }
+        }
+
+        renderer.render(previewScene, previewCamera);
+        return;
+      }
 
       // A. Smooth Meteorological Weather Transitions (dt-damped, preserves Day/Night)
       const phase = timePhaseRef.current;
@@ -11828,6 +12377,21 @@ export const CityViewport3D: React.FC<CityViewport3DProps> = ({
       cloudCanopyMat.dispose();
       cloudExtraMat.dispose();
       sharedCloudPuffGeo.dispose();
+      previewLoadToken++;
+      clearActivePreviewResources(true);
+      if (assetPreviewControllerRef && assetPreviewControllerRef.current === previewController) {
+        assetPreviewControllerRef.current = null;
+      }
+      previewGrid.geometry.dispose();
+      if (Array.isArray(previewGrid.material)) {
+        previewGrid.material.forEach((m) => m.dispose());
+      } else {
+        previewGrid.material.dispose();
+      }
+      previewPedestalGeo.dispose();
+      previewPedestalMat.dispose();
+      previewPedestalRingGeo.dispose();
+      previewPedestalRingMat.dispose();
       renderer.dispose();
     };
   }, []);
@@ -11839,8 +12403,8 @@ export const CityViewport3D: React.FC<CityViewport3DProps> = ({
       {/* Three.js Canvas Mount */}
       <div ref={mountRef} className="w-full h-full cursor-grab active:cursor-grabbing" />
 
-      {/* Contextual Interactions: Benches/Chairs, Car, Bus (hidden in Movie & Drone modes) */}
-      {cameraViewMode !== 'movie' && cameraViewMode !== 'drone' && (
+      {/* Contextual Interactions: Benches/Chairs, Car, Bus (hidden in Movie, Drone & Asset Preview modes) */}
+      {!isAssetPreviewOpen && cameraViewMode !== 'movie' && cameraViewMode !== 'drone' && (
         <>
           {/* 1. Stand Up (when seated on bench or chair) */}
           {playerSittingSpot && (
@@ -12044,7 +12608,7 @@ export const CityViewport3D: React.FC<CityViewport3DProps> = ({
       )}
 
       {/* 7. Compact Movie Tour HUD (Title, Play/Pause, Exit only) */}
-      {cameraViewMode === 'movie' && (
+      {!isAssetPreviewOpen && cameraViewMode === 'movie' && (
         <div className="fixed top-3 left-1/2 -translate-x-1/2 z-30 pointer-events-auto max-w-[94vw]">
           <div className="flex items-center gap-2 sm:gap-3 px-3 sm:px-4 py-2 rounded-full bg-slate-950/85 backdrop-blur-xl border border-amber-400/35 shadow-2xl text-white">
             <span className="w-2 h-2 rounded-full bg-amber-400 shrink-0" />
@@ -12074,7 +12638,7 @@ export const CityViewport3D: React.FC<CityViewport3DProps> = ({
       )}
 
       {/* 8. Clean Recon Drone HUD (Exit + compact flight controls, no player joystick) */}
-      {cameraViewMode === 'drone' && (
+      {!isAssetPreviewOpen && cameraViewMode === 'drone' && (
         <>
           {/* Top Compact Drone Status & Exit */}
           <div className="fixed top-3 left-1/2 -translate-x-1/2 z-30 pointer-events-auto flex items-center gap-2.5 px-3.5 py-1.5 rounded-full bg-slate-950/85 backdrop-blur-xl border border-cyan-400/35 shadow-2xl text-white text-xs max-w-[94vw]">
@@ -12231,7 +12795,7 @@ export const CityViewport3D: React.FC<CityViewport3DProps> = ({
       )}
 
       {/* 9. Satellite Tactical Overhead HUD */}
-      {cameraViewMode === 'satellite' && (
+      {!isAssetPreviewOpen && cameraViewMode === 'satellite' && (
         <div className="fixed top-14 left-1/2 -translate-x-1/2 z-30 pointer-events-auto w-[94%] max-w-lg flex flex-col items-center gap-2">
           {/* Top Satellite Bar */}
           <div className="flex items-center gap-2.5 px-4 py-2 rounded-full bg-slate-950/92 backdrop-blur-xl border border-sky-400/40 shadow-2xl text-white text-xs">
