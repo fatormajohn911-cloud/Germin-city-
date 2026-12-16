@@ -338,7 +338,7 @@ export default function App() {
   const [busStatus, setBusStatus] = useState<BusUiStatus>({
     passengerIds: [],
     phase: 'driving',
-    stopName: 'Visions City ↔ J-Tech City Loop',
+    stopName: 'Fonima ↔ Vision City Loop',
     activeStopId: null,
     nextStopId: 'stop_cafe',
     speedKmh: 44,
@@ -646,6 +646,12 @@ export default function App() {
   }, []);
 
   const [isWorldMapOpen, setIsWorldMapOpen] = useState(false);
+  useEffect(() => {
+    if (cameraMode === 'movie' || cameraMode === 'drone') {
+      setIsWorldMapOpen(false);
+      joystickInputRef.current = { x: 0, y: 0 };
+    }
+  }, [cameraMode]);
   const [playerWorldPos, setPlayerWorldPos] = useState<WorldPoint2D>({ x: 0, z: 6.2 });
   const [playerHeadingRad, setPlayerHeadingRad] = useState<number>(Math.PI);
   const [activeGpsRoute, setActiveGpsRoute] = useState<GpsRoute | null>(null);
@@ -985,47 +991,51 @@ export default function App() {
         />
       </main>
 
-      {/* 3. Normal Gameplay Controls: Circular Minimap/World Map Button + Virtual Joystick + Settings Button */}
-      <MinimapButton
-        playerPos={playerWorldPos}
-        playerHeadingRad={playerHeadingRad}
-        activeRoute={activeGpsRoute}
-        arrivalToastName={arrivalToastName}
-        carPose={carPose}
-        busPose={busPose}
-        onOpenWorldMap={() => setIsWorldMapOpen(true)}
-        onClearRoute={handleClearGpsRoute}
-      />
+      {/* 3. Normal Gameplay Controls: Hidden during unobstructed Movie Tour and Recon Drone modes */}
+      {cameraMode !== 'movie' && cameraMode !== 'drone' && (
+        <>
+          <MinimapButton
+            playerPos={playerWorldPos}
+            playerHeadingRad={playerHeadingRad}
+            activeRoute={activeGpsRoute}
+            arrivalToastName={arrivalToastName}
+            carPose={carPose}
+            busPose={busPose}
+            onOpenWorldMap={() => setIsWorldMapOpen(true)}
+            onClearRoute={handleClearGpsRoute}
+          />
 
-      <WorldMapModal
-        isOpen={isWorldMapOpen}
-        onClose={() => setIsWorldMapOpen(false)}
-        playerPos={playerWorldPos}
-        playerHeadingRad={playerHeadingRad}
-        activeRoute={activeGpsRoute}
-        carPose={carPose}
-        busPose={busPose}
-        isRidingCar={isRidingCar}
-        isAutopilotActive={isCarAutopilotActive}
-        onStartAutopilot={handleStartCarAutopilot}
-        onStopAutopilot={() => handleStopCarAutopilot('user_stopped')}
-        onSelectDestination={handleSelectGpsDestination}
-        onClearRoute={handleClearGpsRoute}
-      />
+          <WorldMapModal
+            isOpen={isWorldMapOpen}
+            onClose={() => setIsWorldMapOpen(false)}
+            playerPos={playerWorldPos}
+            playerHeadingRad={playerHeadingRad}
+            activeRoute={activeGpsRoute}
+            carPose={carPose}
+            busPose={busPose}
+            isRidingCar={isRidingCar}
+            isAutopilotActive={isCarAutopilotActive}
+            onStartAutopilot={handleStartCarAutopilot}
+            onStopAutopilot={() => handleStopCarAutopilot('user_stopped')}
+            onSelectDestination={handleSelectGpsDestination}
+            onClearRoute={handleClearGpsRoute}
+          />
 
-      <div className="fixed bottom-4 left-4 z-20 pointer-events-none">
-        <VirtualJoystick variant="normal" onMove={handleJoystickMove} />
-      </div>
+          <div className="fixed bottom-4 left-4 z-20 pointer-events-none">
+            <VirtualJoystick variant="normal" onMove={handleJoystickMove} />
+          </div>
 
-      <button
-        type="button"
-        onClick={() => setIsControlsDrawerOpen((prev) => !prev)}
-        className="fixed top-3 right-3 z-20 h-9 px-3.5 rounded-full bg-slate-950/85 hover:bg-slate-900 backdrop-blur-md border border-white/20 text-white font-semibold text-xs shadow-lg flex items-center gap-1.5 pointer-events-auto transition active:scale-95"
-        aria-label="Open Settings"
-      >
-        <Settings className="w-3.5 h-3.5 text-amber-400" />
-        <span>Settings</span>
-      </button>
+          <button
+            type="button"
+            onClick={() => setIsControlsDrawerOpen((prev) => !prev)}
+            className="fixed top-3 right-3 z-20 h-9 px-3.5 rounded-full bg-slate-950/85 hover:bg-slate-900 backdrop-blur-md border border-white/20 text-white font-semibold text-xs shadow-lg flex items-center gap-1.5 pointer-events-auto transition active:scale-95"
+            aria-label="Open Settings"
+          >
+            <Settings className="w-3.5 h-3.5 text-amber-400" />
+            <span>Settings</span>
+          </button>
+        </>
+      )}
     </div>
   );
 }

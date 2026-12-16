@@ -49,17 +49,17 @@ interface WorldMapModalProps {
 
 const CITY_FILTER_OPTIONS: { id: 'all' | CityZoneId; label: string }[] = [
   { id: 'all', label: 'All' },
-  { id: 'city1', label: 'Visions' },
-  { id: 'city2', label: 'J-Tech' },
-  { id: 'city3', label: 'Konoha' },
+  { id: 'city1', label: 'Fonima' },
+  { id: 'city2', label: 'Vision City' },
+  { id: 'city3', label: 'Hidden Leaf' },
   { id: 'highway', label: 'Highway' },
   { id: 'bridge', label: 'Bridges' },
 ];
 
 const ZONE_LABELS: Record<CityZoneId, string> = {
-  city1: 'Visions City',
-  city2: 'J-Tech City',
-  city3: 'Konoha',
+  city1: 'Fonima',
+  city2: 'Vision City',
+  city3: 'Hidden Leaf Village',
   highway: 'Shinobi Expressway',
   bridge: 'Inter-City Bridge',
 };

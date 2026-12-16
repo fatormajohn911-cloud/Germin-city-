@@ -1,5 +1,10 @@
 import * as THREE from 'three';
 import { BuildingId } from '../types/game';
+import { getSkybridgeSurfaceInfo } from './worldMapNavigation';
+import {
+  ANIME_ROADSIDE_SIGNBOARDS,
+  createSignboardToolkit,
+} from './worldSignboardBuilder';
 
 export interface NinjaVillageBuildResult {
   group: THREE.Group;
@@ -834,14 +839,33 @@ export function buildNinjaVillageAndHighway(): NinjaVillageBuildResult {
   highwayRoot.add(mainHighwayRoad);
 
   for (const side of [-1, 1]) {
-    const sidewalk = new THREE.Mesh(
-      new THREE.BoxGeometry(1.6, 0.34, highwayLength),
-      roadCurbMat
-    );
-    sidewalk.position.set(side * 6.05, 0.02, highwayCenterZ);
-    sidewalk.receiveShadow = true;
-    sidewalk.userData = { type: 'ground' };
-    highwayRoot.add(sidewalk);
+    if (side === -1) {
+      const sidewalk = new THREE.Mesh(
+        new THREE.BoxGeometry(1.6, 0.34, highwayLength),
+        roadCurbMat
+      );
+      sidewalk.position.set(-6.05, 0.02, highwayCenterZ);
+      sidewalk.receiveShadow = true;
+      sidewalk.userData = { type: 'ground' };
+      highwayRoot.add(sidewalk);
+    } else {
+      // Leave smooth curb-free merge opening at z = -708..-732 for the J-Tech–Konoha Express Skybridge
+      for (const [zStart, zEnd] of [
+        [-38.5, -708.0],
+        [-732.0, -788.5],
+      ] as [number, number][]) {
+        const segLen = Math.abs(zStart - zEnd);
+        const segMidZ = (zStart + zEnd) * 0.5;
+        const sidewalk = new THREE.Mesh(
+          new THREE.BoxGeometry(1.6, 0.34, segLen),
+          roadCurbMat
+        );
+        sidewalk.position.set(6.05, 0.02, segMidZ);
+        sidewalk.receiveShadow = true;
+        sidewalk.userData = { type: 'ground' };
+        highwayRoot.add(sidewalk);
+      }
+    }
   }
 
   // Mobile-Optimized InstancedMesh for all 114 Highway Centerline Dashes (1 draw call)
@@ -1006,7 +1030,7 @@ export function buildNinjaVillageAndHighway(): NinjaVillageBuildResult {
 
   const restSignTex = createTextBannerTexture(
     '⛽🛣️ HIGHWAY TRAVEL PLAZA & REST AREA',
-    'SCENIC OVERLOOK · ESPRESSO & GREEN TEA · 620M TO KONOHA',
+    'SCENIC OVERLOOK · ESPRESSO & GREEN TEA · 620M TO HIDDEN LEAF',
     '#065f46',
     '#fef08a',
     '#f59e0b'
@@ -1353,11 +1377,11 @@ export function buildNinjaVillageAndHighway(): NinjaVillageBuildResult {
   // Towering Mountain Range Peaks, Sandstone Crags & Stone-Arch Gorge Viaduct ("Mountain Path - Higher paths, greater views")
   for (const [mx, mz, mr, mh, isAlpine] of [
     [-44, -612, 20, 38, false],
-    [46, -618, 22, 42, true],
+    [66, -618, 22, 42, true],
     [-48, -648, 24, 46, true],
-    [44, -654, 21, 40, false],
+    [64, -654, 21, 40, false],
     [-46, -696, 22, 44, false],
-    [48, -700, 24, 48, true],
+    [60, -700, 22, 44, true],
   ] as [number, number, number, number, boolean][]) {
     const peak = new THREE.Mesh(
       new THREE.ConeGeometry(mr, mh, 8),
@@ -1370,9 +1394,10 @@ export function buildNinjaVillageAndHighway(): NinjaVillageBuildResult {
     mountainRoadChunk.add(peak);
   }
 
-  // Stone-Arch Mountain Gorge Viaduct spanning between eastern crags at (x = 32, z = -636)
+  // Stone-Arch Mountain Gorge Viaduct spanning between eastern crags at (x = 65, z = -636)
   const mountainViaduct = new THREE.Group();
-  mountainViaduct.position.set(32, 0, -636);
+  mountainViaduct.position.set(65, 0, -636);
+  mountainViaduct.rotation.y = Math.PI / 2;
   const viaductDeck = new THREE.Mesh(new THREE.BoxGeometry(26, 1.4, 5.2), sandstoneStrataMat);
   viaductDeck.position.set(0, 14.5, 0);
   viaductDeck.userData = { type: 'decor' };
@@ -1422,8 +1447,11 @@ export function buildNinjaVillageAndHighway(): NinjaVillageBuildResult {
     tunnelWall.userData = { type: 'decor' };
     tunnelGroup.add(tunnelWall);
 
-    const cliffFlank = new THREE.Mesh(new THREE.ConeGeometry(15, 28, 9), sandstoneCliffMat);
-    cliffFlank.position.set(side * 23, 13, 0);
+    const cliffFlank = new THREE.Mesh(
+      new THREE.ConeGeometry(side > 0 ? 13 : 15, side > 0 ? 26 : 28, 9),
+      sandstoneCliffMat
+    );
+    cliffFlank.position.set(side > 0 ? 46 : -23, side > 0 ? 12 : 13, 0);
     cliffFlank.castShadow = true;
     cliffFlank.userData = { type: 'decor' };
     tunnelGroup.add(cliffFlank);
@@ -1459,8 +1487,8 @@ export function buildNinjaVillageAndHighway(): NinjaVillageBuildResult {
   deepForestGround.userData = { type: 'ground' };
   deepForestChunk.add(deepForestGround);
 
-  // Sacred Vermilion Torii Gate Corridor (z = -716 to -748)
-  for (let tz = -716; tz >= -748; tz -= 8.0) {
+  // Sacred Vermilion Torii Gate Corridor (z = -738 to -770, safely north of Skybridge merge at z = -728)
+  for (let tz = -738; tz >= -770; tz -= 8.0) {
     const torii = new THREE.Group();
     torii.position.set(0, 0, tz);
     for (const side of [-1, 1]) {
@@ -1550,19 +1578,19 @@ export function buildNinjaVillageAndHighway(): NinjaVillageBuildResult {
   // MOBILE-OPTIMIZED INSTANCED VEGETATION & GUARDRAILS ALONG THE 750M ROUTE
   // Uses THREE.InstancedMesh (only 4 draw calls total for 220+ trees & posts!)
   // ============================================================================
-  const treeCoords: [number, number, number][] = [];
+  const rawTreeCoords: [number, number, number][] = [];
   // Outskirts & Long Highway scattered roadside trees (z = -60 to -220)
   for (let z = -64; z >= -220; z -= 22) {
-    treeCoords.push([-14.5, z, 0.95], [14.5, z - 8, 0.95]);
-    treeCoords.push([-30, z - 5, 1.15], [30, z + 4, 1.15]);
+    rawTreeCoords.push([-14.5, z, 0.95], [14.5, z - 8, 0.95]);
+    rawTreeCoords.push([-30, z - 5, 1.15], [30, z + 4, 1.15]);
   }
   // Countryside & Settlement border trees (z = -235 to -430)
   for (let z = -238; z >= -430; z -= 24) {
-    treeCoords.push([-42, z, 1.2], [42, z - 6, 1.2]);
+    rawTreeCoords.push([-42, z, 1.2], [42, z - 6, 1.2]);
   }
   // Forest Road dense woodland corridor (z = -438 to -530)
   for (let z = -440; z >= -528; z -= 9.5) {
-    treeCoords.push(
+    rawTreeCoords.push(
       [-19.5, z, 1.25],
       [12.5, z - 2, 1.2],
       [-31, z + 3, 1.4],
@@ -1574,7 +1602,7 @@ export function buildNinjaVillageAndHighway(): NinjaVillageBuildResult {
   // Mountain Road & Deep Ancient Shinobi Forest (z = -595 to -780)
   for (let z = -598; z >= -778; z -= 10.5) {
     if (z < -664 && z > -692) continue; // Keep tunnel portal clear
-    treeCoords.push(
+    rawTreeCoords.push(
       [-13.5, z, 1.45],
       [13.5, z - 3, 1.45],
       [-25.5, z + 2, 1.65],
@@ -1583,6 +1611,18 @@ export function buildNinjaVillageAndHighway(): NinjaVillageBuildResult {
       [38.0, z + 4, 1.75]
     );
   }
+
+  const treeCoords = rawTreeCoords.filter(([tx, tz]) => {
+    if (getSkybridgeSurfaceInfo(tx, tz, 11.5).onDeck) return false;
+    if (Math.hypot(tx - 16.5, tz - -758) < 8.5) return false;
+    if (Math.hypot(tx - -15, tz - -776) < 9.5) return false;
+    if (Math.hypot(tx - 10.2, tz - -733) < 5.5) return false;
+    for (const s of ANIME_ROADSIDE_SIGNBOARDS) {
+      if (Math.hypot(tx - s.x, tz - s.z) < 5.5) return false;
+    }
+    if (tz <= -662 && tz >= -694 && Math.abs(tx) < 38) return false;
+    return true;
+  });
 
   const instTreeCount = treeCoords.length;
   const instTrunkGeo = new THREE.CylinderGeometry(0.28, 0.42, 4.6, 8);
@@ -2069,17 +2109,17 @@ export function buildNinjaVillageAndHighway(): NinjaVillageBuildResult {
     winStrip.position.set(side * 7.35, 2.6, 0);
     centralRotundaGroup.add(winStrip);
 
-    // Flanking Turret Annexes
+    // Flanking Turret Annexes (positioned cleanly outside Tier 1 pagoda eaves)
     const turret = new THREE.Mesh(
-      new THREE.CylinderGeometry(3.4, 3.6, 9.2, 16),
+      new THREE.CylinderGeometry(3.1, 3.3, 6.8, 16),
       warmCreamWallMat
     );
-    turret.position.set(side * 14.4, 4.6, 2.2);
+    turret.position.set(side * 17.8, 3.4, 0);
     turret.castShadow = true;
     centralRotundaGroup.add(turret);
 
-    const turretRoof = createPagodaRoof(8.2, 8.2, 2.8, tealPagodaRoofMat);
-    turretRoof.position.set(side * 14.4, 9.2, 2.2);
+    const turretRoof = createPagodaRoof(7.4, 7.4, 2.4, tealPagodaRoofMat);
+    turretRoof.position.set(side * 17.8, 6.8, 0);
     centralRotundaGroup.add(turretRoof);
   }
 
@@ -2382,16 +2422,16 @@ export function buildNinjaVillageAndHighway(): NinjaVillageBuildResult {
   mansionDrum.receiveShadow = true;
   hokageMansionGroup.add(mansionDrum);
 
-  // Flanking Administrative Wings
+  // Flanking Administrative Wings (spaced cleanly clear of central fortress drum & eaves)
   for (const side of [-1, 1]) {
-    const wing = new THREE.Mesh(new THREE.BoxGeometry(8.5, 9.2, 11.0), crimsonLacquerMat);
-    wing.position.set(side * 12.2, 4.6, -1.5);
+    const wing = new THREE.Mesh(new THREE.BoxGeometry(7.6, 8.8, 10.4), crimsonLacquerMat);
+    wing.position.set(side * 14.2, 4.4, -1.5);
     wing.castShadow = true;
     wing.receiveShadow = true;
     hokageMansionGroup.add(wing);
 
-    const wingRoof = createPagodaRoof(9.8, 12.2, 2.8, darkSlateRoofMat);
-    wingRoof.position.set(side * 12.2, 9.2, -1.5);
+    const wingRoof = createPagodaRoof(8.8, 11.6, 2.5, darkSlateRoofMat);
+    wingRoof.position.set(side * 14.2, 8.8, -1.5);
     hokageMansionGroup.add(wingRoof);
   }
 
@@ -2987,23 +3027,6 @@ export function buildNinjaVillageAndHighway(): NinjaVillageBuildResult {
     rMesh.traverse((c) => {
       if ((c as THREE.Mesh).isMesh) c.userData = { type: 'decor' };
     });
-    if (Math.abs(tx) > 20) {
-      const tank = new THREE.Mesh(
-        new THREE.CylinderGeometry(0.85, 0.85, 1.6, 12),
-        new THREE.MeshStandardMaterial({ color: '#64748b', roughness: 0.45, metalness: 0.6 })
-      );
-      tank.position.set(w * 0.28, h + 1.2, 0);
-      tank.castShadow = true;
-      th.add(tank);
-
-      const chimney = new THREE.Mesh(
-        new THREE.CylinderGeometry(0.16, 0.16, 1.4, 8),
-        darkTimberMat
-      );
-      chimney.position.set(-w * 0.28, h + 1.1, w * 0.2);
-      th.add(chimney);
-    }
-
     th.add(rMesh);
     root.add(th);
   }
@@ -3247,6 +3270,53 @@ export function buildNinjaVillageAndHighway(): NinjaVillageBuildResult {
     [96, -300, 1.35],
   ]) {
     root.add(createScenicTree(fx, 0, fz, 'giant_shinobi', fs));
+  }
+
+  // ============================================================================
+  // ANIME ROADSIDE PORTRAIT SIGNBOARDS, GREAT NARUTO BRIDGE NORTH MONUMENT &
+  // HIDDEN LEAF VILLAGE ARCHITECTURAL TIMBER SIGNAGE
+  // ============================================================================
+  const signKit = createSignboardToolkit();
+
+  // Companion Great Naruto Bridge North Approach Monument on highway east verge
+  const narutoBridgeNorthMonument = signKit.createGreatNarutoBridgeMonument();
+  narutoBridgeNorthMonument.position.set(10.2, 0, -733);
+  narutoBridgeNorthMonument.rotation.y = -0.38;
+  highwayRoot.add(narutoBridgeNorthMonument);
+
+  // Anime-Inspired Roadside Portrait Signboards along Shinobi North Expressway
+  for (const spec of ANIME_ROADSIDE_SIGNBOARDS) {
+    const animeSign = signKit.createAnimeRoadsideSign(spec);
+    animeSign.position.set(spec.x, 0, spec.z);
+    animeSign.rotation.y = spec.rotationY;
+    highwayRoot.add(animeSign);
+  }
+
+  // Hidden Leaf Village Traditional Timber Building & Landmark Signs (local coords = worldZ + 480)
+  const hiddenLeafSigns: [string, string, string, number, number, number][] = [
+    ['HIDDEN LEAF MAIN GATE', 'Village Grand South Entrance', '#22c55e', -8.5, -316.5, 0],
+    ['HOKAGE RESIDENCE HQ', 'Kage Administration & Overlook', '#ef4444', -9.2, -449.5, 0],
+    ['BLUE-DOMED CIVIC HALL', 'Village Records & Council', '#3b82f6', -28.5, -410.2, 0],
+    ['HIDDEN LEAF HOSPITAL', 'Medical Ninjutsu Center', '#ef4444', 20.8, -409.5, 0],
+    ['SHINOBI ACADEMY WEST', 'Academy Training Campus', '#10b981', -67.2, -410.5, 0],
+    ['SHINOBI ACADEMY EAST', 'East-Bank Academy Wing', '#10b981', 93.0, -400.2, 0],
+    ['CENTRAL GRAND PAGODA', 'Grand Central Landmark', '#14b8a6', -10.2, -356.8, 0],
+    ['RAMEN & TEA PAVILION', 'Food District Plaza', '#f59e0b', -22.0, -330.2, Math.PI],
+    ['MARKET BAZAAR SQUARE', 'South Shopping District', '#f59e0b', 12.2, -331.0, Math.PI],
+    ['TRAINING GROUNDS #3', 'Shinobi Sparring Field', '#22c55e', -55.5, -354.2, 0],
+    ['UCHIHA CLAN COMPOUND', 'Historic East-Bank District', '#ef4444', 92.5, -449.2, 0],
+    ['CHUNIN EXAM ARENA', 'Grand Tournament Stadium', '#f97316', 91.8, -342.5, 0],
+  ];
+  for (const [title, subtitle, accentHex, lx, lz, ry] of hiddenLeafSigns) {
+    const leafSign = signKit.createBuildingSign({
+      title,
+      subtitle,
+      style: 'hidden_leaf_timber',
+      accentHex,
+    });
+    leafSign.position.set(lx, 0, lz);
+    leafSign.rotation.y = ry;
+    root.add(leafSign);
   }
 
   return {

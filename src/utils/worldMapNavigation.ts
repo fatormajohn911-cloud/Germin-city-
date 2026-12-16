@@ -132,26 +132,174 @@ export const MAP_REGION_PRESETS: MapRegionPreset[] = [
   },
   {
     id: 'city1',
-    label: 'Visions City',
+    label: 'Fonima',
     centerX: 0,
     centerZ: 0,
     spanMeters: 138,
   },
   {
     id: 'city2',
-    label: 'J-Tech City',
+    label: 'Vision City',
     centerX: 198,
     centerZ: 0,
     spanMeters: 132,
   },
   {
     id: 'city3',
-    label: 'Konoha',
+    label: 'Hidden Leaf',
     centerX: 0,
     centerZ: -885,
     spanMeters: 245,
   },
 ];
+
+// ============================================================================
+// 0. SHARED SUNLIT BAY ISLAND & SKYBRIDGE / CAUSEWAY GEOMETRY HELPERS
+// ============================================================================
+
+export const SUNLIT_ISLAND_CENTER: WorldPoint2D = { x: 218, z: -130 };
+
+export function getSunlitIslandRadiusAtAngle(theta: number): number {
+  return 33.5 + 3.0 * Math.cos(2 * theta - 0.4) + 1.8 * Math.sin(3 * theta + 0.9);
+}
+
+export function isPointOnSunlitIsland(x: number, z: number, margin = 0): boolean {
+  const dx = x - SUNLIT_ISLAND_CENTER.x;
+  const dz = z - SUNLIT_ISLAND_CENTER.z;
+  const dist = Math.hypot(dx, dz);
+  if (dist > 46 + margin) return false;
+  const theta = Math.atan2(dz, dx);
+  return dist <= getSunlitIslandRadiusAtAngle(theta) + margin;
+}
+
+export function clampPointToSunlitIsland(
+  x: number,
+  z: number,
+  inset = 1.0
+): WorldPoint2D {
+  const dx = x - SUNLIT_ISLAND_CENTER.x;
+  const dz = z - SUNLIT_ISLAND_CENTER.z;
+  const dist = Math.hypot(dx, dz);
+  if (dist < 0.001) return { x, z };
+  const theta = Math.atan2(dz, dx);
+  const maxR = Math.max(4, getSunlitIslandRadiusAtAngle(theta) - inset);
+  if (dist <= maxR) return { x, z };
+  return {
+    x: SUNLIT_ISLAND_CENTER.x + (dx / dist) * maxR,
+    z: SUNLIT_ISLAND_CENTER.z + (dz / dist) * maxR,
+  };
+}
+
+export interface SkybridgeSpinePoint {
+  x: number;
+  z: number;
+  y: number;
+}
+
+function buildSkybridgeSpineSamples(): SkybridgeSpinePoint[] {
+  const pts: SkybridgeSpinePoint[] = [];
+  const smoothstep = (t: number) => t * t * (3 - 2 * t);
+
+  // 1) South Approach Curve: (174, -48) -> control (174, -56) -> (171.5, -66)
+  const sSteps = 6;
+  for (let i = 0; i < sSteps; i++) {
+    const u = i / sSteps;
+    const inv = 1 - u;
+    const x = inv * inv * 174 + 2 * inv * u * 174 + u * u * 171.5;
+    const z = inv * inv * -48 + 2 * inv * u * -56 + u * u * -66;
+    const y = 0.095 + (0.42 - 0.095) * smoothstep(u);
+    pts.push({ x, z, y });
+  }
+
+  // 2) Main Elevated Straight Span: (171.5, -66) -> (20.0, -694)
+  const mSteps = 42;
+  for (let i = 0; i <= mSteps; i++) {
+    const t = i / mSteps;
+    const x = 171.5 + (20.0 - 171.5) * t;
+    const z = -66 + (-694 - -66) * t;
+    const arch = Math.max(0, 4 * t * (1 - t));
+    const y = 0.42 + arch * 3.1;
+    pts.push({ x, z, y });
+  }
+
+  // 3) North Hermite S-Ramp: (20.0, -694) -> (0, -728) flush onto Shinobi Expressway
+  const nSteps = 8;
+  const p0x = 20.0, p0z = -694;
+  const t0x = -9.4, t0z = -39.0;
+  const p1x = 0, p1z = -728;
+  const t1x = 0, t1z = -35.0;
+  for (let i = 1; i <= nSteps; i++) {
+    const s = i / nSteps;
+    const s2 = s * s;
+    const s3 = s2 * s;
+    const h00 = 2 * s3 - 3 * s2 + 1;
+    const h10 = s3 - 2 * s2 + s;
+    const h01 = -2 * s3 + 3 * s2;
+    const h11 = s3 - s2;
+    const x = h00 * p0x + h10 * t0x + h01 * p1x + h11 * t1x;
+    const z = h00 * p0z + h10 * t0z + h01 * p1z + h11 * t1z;
+    const y = 0.42 + (0.11 - 0.42) * smoothstep(s);
+    pts.push({ x, z, y });
+  }
+
+  return pts;
+}
+
+export const SKYBRIDGE_SPINE_SAMPLES: SkybridgeSpinePoint[] = buildSkybridgeSpineSamples();
+
+export function getIslandCausewaySurfaceInfo(
+  px: number,
+  pz: number
+): { onCauseway: boolean; y: number; dist: number } {
+  const dx = Math.abs(px - 198);
+  if (dx <= 5.0 && pz <= -47.5 && pz >= -104.5) {
+    const smoothstep = (t: number) => t * t * (3 - 2 * t);
+    let y = 0.24;
+    if (pz > -56) {
+      const t = Math.max(0, Math.min(1, (-48 - pz) / 8));
+      y = 0.095 + (0.24 - 0.095) * smoothstep(t);
+    } else if (pz < -96) {
+      const t = Math.max(0, Math.min(1, (pz - -104) / 8));
+      y = 0.095 + (0.24 - 0.095) * smoothstep(t);
+    }
+    return { onCauseway: true, y, dist: dx };
+  }
+  return { onCauseway: false, y: 0, dist: Infinity };
+}
+
+export function getSkybridgeSurfaceInfo(
+  px: number,
+  pz: number,
+  halfWidth = 5.6
+): { onDeck: boolean; y: number; dist: number; segIndex: number } {
+  let bestDist = Infinity;
+  let bestY = 0;
+  let bestIdx = -1;
+  const pts = SKYBRIDGE_SPINE_SAMPLES;
+  for (let i = 0; i < pts.length - 1; i++) {
+    const a = pts[i];
+    const b = pts[i + 1];
+    const abx = b.x - a.x;
+    const abz = b.z - a.z;
+    const lenSq = abx * abx + abz * abz;
+    if (lenSq < 1e-6) continue;
+    const t = Math.max(0, Math.min(1, ((px - a.x) * abx + (pz - a.z) * abz) / lenSq));
+    const cx = a.x + abx * t;
+    const cz = a.z + abz * t;
+    const d = Math.hypot(px - cx, pz - cz);
+    if (d < bestDist) {
+      bestDist = d;
+      bestY = a.y + (b.y - a.y) * t;
+      bestIdx = i;
+    }
+  }
+  return {
+    onDeck: bestDist <= halfWidth,
+    y: bestDist <= halfWidth ? bestY : 0,
+    dist: bestDist,
+    segIndex: bestIdx,
+  };
+}
 
 // ============================================================================
 // 1. EXACT ROAD NETWORK GRAPH (Matched 1:1 to CityViewport3D & ninjaVillageBuilder)
@@ -193,7 +341,7 @@ const RAW_NODES: RoadNode[] = [
   { id: 'v_academy_ent', x: 20.2, z: -25.6, roadName: 'Horizon Academy Forecourt', zone: 'city1' },
   { id: 'v_park_ent', x: 0, z: 4.4, roadName: 'Central Starlight Park', zone: 'city1' },
   { id: 'v_harbor_mid', x: 0, z: 42, roadName: 'South Harbor Promenade', zone: 'city1' },
-  { id: 'v_harbor_pier', x: 0, z: 74, roadName: 'South Harbor Boardwalk Pier', zone: 'city1' },
+  { id: 'v_harbor_pier', x: 0, z: 74, roadName: 'South Harbor Beach & Pier', zone: 'city1' },
   { id: 'v_bridge_approach', x: 36.5, z: 0, roadName: 'East Bay Bridge Approach', zone: 'city1' },
 
   // --- GOLDEN HORIZON SUSPENSION BRIDGE (z = 0, x = 58..140) ---
@@ -214,10 +362,21 @@ const RAW_NODES: RoadNode[] = [
   { id: 'j_plaza_s', x: 198, z: 10.2, roadName: 'Cyber-Core Plaza South', zone: 'city2' },
   { id: 'j_plaza_ent', x: 198, z: 4.8, roadName: 'Cyber-Core Fountain', zone: 'city2' },
 
-  { id: 'j_direct_bridge_start', x: 198, z: -15, roadName: 'J-Tech Konoha Bridge Portal', zone: 'city2' },
   { id: 'j_n_mid', x: 198, z: -28.6, roadName: 'North Synthwave Blvd', zone: 'city2' },
   { id: 'j_n_end', x: 198, z: -42, roadName: 'North Synthwave Terrace', zone: 'city2' },
+  { id: 'j_n_interchange', x: 198, z: -48, roadName: 'Vision City North Coastal Interchange', zone: 'city2' },
+  { id: 'j_nw_connector', x: 174, z: -48, roadName: 'North Coastal Great Naruto Bridge Ramp', zone: 'city2' },
+  { id: 'j_direct_bridge_start', x: 171.5, z: -66, roadName: 'Great Naruto Bridge South Portal', zone: 'bridge' },
   { id: 'j_s_end', x: 198, z: 42, roadName: 'South Synthwave Blvd', zone: 'city2' },
+
+  // --- BANANA ISLAND & CAUSEWAY (center 218, -130) ---
+  { id: 'j_island_causeway', x: 198, z: -78, roadName: 'Banana Island Causeway Bridge', zone: 'bridge' },
+  { id: 'j_island_entry', x: 198, z: -104, roadName: 'Banana Island Arrival Road', zone: 'city2' },
+  { id: 'j_island_approach', x: 198, z: -118, roadName: 'Banana Island Station Entry Curve', zone: 'city2' },
+  { id: 'j_island_station', x: 216, z: -124, roadName: 'Banana Island Bus Station', zone: 'city2' },
+  { id: 'j_island_turn', x: 229, z: -116, roadName: 'Banana Island Bus Turnaround', zone: 'city2' },
+  { id: 'j_island_return', x: 205, z: -110, roadName: 'Banana Island Return Lane', zone: 'city2' },
+  { id: 'j_island_lawn', x: 224, z: -140, roadName: 'Banana Island Open Coastal Lawn', zone: 'city2' },
 
   { id: 'j_e_ave_0', x: 222, z: 0, roadName: 'Neon Horizon & East Inner Ave', zone: 'city2' },
   { id: 'j_e_ave_ne', x: 222, z: -10.8, roadName: 'East Inner Ave North', zone: 'city2' },
@@ -234,10 +393,11 @@ const RAW_NODES: RoadNode[] = [
   { id: 'j_biodome_ent', x: 170, z: 14, roadName: 'Solstice Bio-Dome Plaza', zone: 'city2' },
   { id: 'j_pyramid_ent', x: 226, z: 14, roadName: 'Nova Synth-Pyramid Plaza', zone: 'city2' },
 
-  // --- DIRECT J-TECH TO KONOHA SKYBRIDGE ---
-  { id: 'direct_bridge_q1', x: 148.5, z: -191.25, roadName: 'J-Tech–Konoha Express Skybridge Q1', zone: 'bridge' },
-  { id: 'direct_bridge_mid', x: 99, z: -367.5, roadName: 'J-Tech–Konoha Express Skybridge Mid', zone: 'bridge' },
-  { id: 'direct_bridge_q3', x: 49.5, z: -543.75, roadName: 'J-Tech–Konoha Express Skybridge Q3', zone: 'bridge' },
+  // --- GREAT NARUTO BRIDGE (VISION CITY <-> HIDDEN LEAF VILLAGE) ---
+  { id: 'direct_bridge_q1', x: 133.6, z: -223, roadName: 'Great Naruto Bridge South Span', zone: 'bridge' },
+  { id: 'direct_bridge_mid', x: 95.75, z: -380, roadName: 'Great Naruto Bridge Mid-Span', zone: 'bridge' },
+  { id: 'direct_bridge_q3', x: 57.9, z: -537, roadName: 'Great Naruto Bridge North Span', zone: 'bridge' },
+  { id: 'direct_bridge_n_ramp', x: 20, z: -694, roadName: 'Great Naruto Bridge North Approach', zone: 'bridge' },
 
   // --- EXTENDED NORTHERN SHINOBI HIGHWAY (x = 0, z = -38.5..-788) ---
   { id: 'hwy_outskirts', x: 0, z: -80, roadName: 'Shinobi Hwy · City Outskirts', zone: 'highway' },
@@ -247,10 +407,10 @@ const RAW_NODES: RoadNode[] = [
   { id: 'hwy_forest', x: 0, z: -482, roadName: 'Shinobi Hwy · Forest Road', zone: 'highway' },
   { id: 'hwy_canyon', x: 0, z: -562, roadName: 'Great Canyon Arch Bridge', zone: 'highway' },
   { id: 'hwy_tunnel', x: 0, z: -678, roadName: 'Mountain Pass Rock Tunnel', zone: 'highway' },
-  { id: 'hwy_jtech_jct', x: 0, z: -720, roadName: 'J-Tech Bridge & Torii Junction', zone: 'highway' },
+  { id: 'hwy_jtech_jct', x: 0, z: -728, roadName: 'Great Naruto Bridge & Torii Junction', zone: 'highway' },
 
-  // --- KONOHA / HIDDEN LEAF VILLAGE (city3, root z = -480) ---
-  { id: 'k_gate', x: 0, z: -788, roadName: 'Konoha Main Gate', zone: 'city3' },
+  // --- HIDDEN LEAF VILLAGE (city3, root z = -480) ---
+  { id: 'k_gate', x: 0, z: -788, roadName: 'Hidden Leaf Main Gate', zone: 'city3' },
   { id: 'k_c_ave1', x: 0, z: -816, roadName: 'Grand Central & Market Ave', zone: 'city3' },
   { id: 'k_c_rotunda', x: 0, z: -844, roadName: 'Central Pagoda Archway', zone: 'city3' },
   { id: 'k_c_ave2', x: 0, z: -872, roadName: 'Grand Central & Academy Ave', zone: 'city3' },
@@ -295,14 +455,14 @@ const RAW_NODES: RoadNode[] = [
   { id: 'k_e_promenade', x: 20.2, z: -964, roadName: 'Hokage Promenade & East Walk', zone: 'city3' },
   { id: 'k_prom_east', x: 42, z: -964, roadName: 'Hokage Promenade East', zone: 'city3' },
 
-  // Konoha Landmark Spurs & Training Stream Bridge
+  // Hidden Leaf Landmark Spurs & Training Stream Bridge
   { id: 'k_stream_bridge', x: -62, z: -829, roadName: 'Training Stream Red Footbridge', zone: 'city3' },
   { id: 'k_training_ent', x: -62, z: -836, roadName: 'Shinobi Training Grounds #3', zone: 'city3' },
   { id: 'k_training_east_path', x: -50, z: -848, roadName: 'Training Grounds Perimeter Path', zone: 'city3' },
   { id: 'k_training_north_path', x: -62, z: -862, roadName: 'Training Grounds North Exit', zone: 'city3' },
-  { id: 'k_academy_ent', x: -62, z: -886, roadName: 'Konoha Shinobi Academy', zone: 'city3' },
+  { id: 'k_academy_ent', x: -62, z: -886, roadName: 'Hidden Leaf Shinobi Academy', zone: 'city3' },
   { id: 'k_civic_ent', x: -24, z: -891, roadName: 'Blue Civic Hall Forecourt', zone: 'city3' },
-  { id: 'k_hospital_ent', x: 26, z: -891, roadName: 'Konoha General Hospital', zone: 'city3' },
+  { id: 'k_hospital_ent', x: 26, z: -891, roadName: 'Hidden Leaf General Hospital', zone: 'city3' },
   { id: 'k_food_ent', x: -22, z: -809, roadName: 'Ramen Pavilion Forecourt', zone: 'city3' },
   { id: 'k_market_ent', x: 25, z: -805, roadName: 'Market Bazaar Square', zone: 'city3' },
   { id: 'k_ichiraku_ent', x: 24, z: -824.5, roadName: 'Ichiraku Ramen Street', zone: 'city3' },
@@ -346,7 +506,7 @@ const RAW_EDGE_DEFS: [string, string, RoadKind, string][] = [
   ['v_n', 'v_n_end', 'avenue', 'North Expressway Connector'],
   ['v_s', 'v_park_ent', 'walkway', 'Central Starlight Park Walk'],
   ['v_s', 'v_harbor_mid', 'avenue', 'South Harbor Promenade'],
-  ['v_harbor_mid', 'v_harbor_pier', 'walkway', 'South Harbor Pier'],
+  ['v_harbor_mid', 'v_harbor_pier', 'walkway', 'South Harbor Beach Pier'],
 
   // Visions City entrances & driveways
   ['v_nb_solaris', 'v_solaris_ent', 'walkway', 'West Maple Loft Gate'],
@@ -373,10 +533,23 @@ const RAW_EDGE_DEFS: [string, string, RoadKind, string][] = [
   ['j_plaza_e', 'j_e_ave_0', 'avenue', 'Neon Horizon Avenue'],
   ['j_e_ave_0', 'j_overlook', 'avenue', 'Eastern Horizon Overlook'],
 
-  ['j_plaza_n', 'j_direct_bridge_start', 'avenue', 'North Synthwave Blvd'],
-  ['j_direct_bridge_start', 'j_n_mid', 'avenue', 'North Synthwave Blvd'],
+  ['j_plaza_n', 'j_n_mid', 'avenue', 'North Synthwave Blvd'],
   ['j_n_mid', 'j_n_end', 'avenue', 'North Synthwave Blvd'],
+  ['j_n_end', 'j_n_interchange', 'avenue', 'North Synthwave Blvd'],
+  ['j_n_interchange', 'j_nw_connector', 'avenue', 'North Coastal Connector'],
+  ['j_w_ave_n', 'j_nw_connector', 'avenue', 'West Inner Avenue North'],
+  ['j_nw_connector', 'j_direct_bridge_start', 'bridge', 'Great Naruto Bridge Approach'],
   ['j_plaza_s', 'j_s_end', 'avenue', 'South Synthwave Blvd'],
+
+  // Banana Island Causeway & Bus Station Loop
+  ['j_n_interchange', 'j_island_causeway', 'bridge', 'Banana Island Causeway Bridge'],
+  ['j_island_causeway', 'j_island_entry', 'bridge', 'Banana Island Causeway Bridge'],
+  ['j_island_entry', 'j_island_approach', 'avenue', 'Banana Island Road'],
+  ['j_island_approach', 'j_island_station', 'avenue', 'Banana Island Bus Station Loop'],
+  ['j_island_station', 'j_island_turn', 'avenue', 'Banana Island Bus Station Loop'],
+  ['j_island_turn', 'j_island_return', 'avenue', 'Banana Island Bus Station Loop'],
+  ['j_island_return', 'j_island_entry', 'avenue', 'Banana Island Bus Station Loop'],
+  ['j_island_station', 'j_island_lawn', 'walkway', 'Banana Island Lawn'],
 
   ['j_w_ave_n', 'j_w_ave_nw', 'avenue', 'West Inner Avenue'],
   ['j_w_ave_nw', 'j_w_ave_0', 'avenue', 'West Inner Avenue'],
@@ -388,7 +561,7 @@ const RAW_EDGE_DEFS: [string, string, RoadKind, string][] = [
   ['j_e_ave_0', 'j_e_ave_se', 'avenue', 'East Inner Avenue'],
   ['j_e_ave_se', 'j_e_ave_s', 'avenue', 'East Inner Avenue'],
 
-  // J-Tech villa & landmark connectors
+  // Vision City villa & landmark connectors
   ['j_w_ave_n', 'j_alie_ent', 'walkway', 'North Neon Horizon Blvd'],
   ['j_alie_ent', 'j_n_mid', 'walkway', 'North Neon Horizon Blvd'],
   ['j_w_ave_nw', 'j_iysha_ent', 'walkway', 'Conservatory Lane'],
@@ -400,11 +573,12 @@ const RAW_EDGE_DEFS: [string, string, RoadKind, string][] = [
   ['j_e_ave_se', 'j_pyramid_ent', 'walkway', 'Nova Arena Walk'],
   ['j_e_ave_s', 'j_pyramid_ent', 'walkway', 'Nova Arena Walk'],
 
-  // Direct J-Tech <-> Konoha Express Skybridge
-  ['j_direct_bridge_start', 'direct_bridge_q1', 'bridge', 'J-Tech–Konoha Skybridge'],
-  ['direct_bridge_q1', 'direct_bridge_mid', 'bridge', 'J-Tech–Konoha Skybridge'],
-  ['direct_bridge_mid', 'direct_bridge_q3', 'bridge', 'J-Tech–Konoha Skybridge'],
-  ['direct_bridge_q3', 'hwy_jtech_jct', 'bridge', 'J-Tech–Konoha Skybridge'],
+  // Great Naruto Bridge (Vision City <-> Hidden Leaf Village)
+  ['j_direct_bridge_start', 'direct_bridge_q1', 'bridge', 'Great Naruto Bridge'],
+  ['direct_bridge_q1', 'direct_bridge_mid', 'bridge', 'Great Naruto Bridge'],
+  ['direct_bridge_mid', 'direct_bridge_q3', 'bridge', 'Great Naruto Bridge'],
+  ['direct_bridge_q3', 'direct_bridge_n_ramp', 'bridge', 'Great Naruto Bridge'],
+  ['direct_bridge_n_ramp', 'hwy_jtech_jct', 'bridge', 'Great Naruto Bridge North Ramp'],
 
   // Extended Northern Shinobi Highway
   ['v_n_end', 'hwy_outskirts', 'highway', 'Shinobi North Expressway'],
@@ -598,9 +772,9 @@ export const WORLD_DESTINATIONS: WorldDestination[] = [
   },
   {
     id: 'harbor_pier',
-    name: 'South Harbor Boardwalk Pier',
-    shortName: 'Harbor Pier',
-    subtitle: 'Visions City · Oceanfront Deck',
+    name: 'South Harbor Beach & Boardwalk Pier',
+    shortName: 'South Harbor Beach',
+    subtitle: 'Fonima · Sandy Coast & Pier',
     cityId: 'city1',
     category: 'landmark',
     x: 0,
@@ -615,7 +789,7 @@ export const WORLD_DESTINATIONS: WorldDestination[] = [
     id: 'golden_bridge',
     name: 'Golden Horizon Suspension Bridge',
     shortName: 'Horizon Bridge',
-    subtitle: 'Visions City ↔ J-Tech City',
+    subtitle: 'Fonima ↔ Vision City',
     cityId: 'bridge',
     category: 'bridge_highway',
     x: 99,
@@ -626,13 +800,13 @@ export const WORLD_DESTINATIONS: WorldDestination[] = [
   },
   {
     id: 'jtech_konoha_bridge',
-    name: 'J-Tech–Konoha Express Skybridge',
-    shortName: 'Direct Skybridge',
-    subtitle: 'J-Tech City ↔ Northern Expressway',
+    name: 'Great Naruto Bridge',
+    shortName: 'Great Naruto Bridge',
+    subtitle: 'Vision City ↔ Hidden Leaf Village',
     cityId: 'bridge',
     category: 'bridge_highway',
-    x: 99,
-    z: -367.5,
+    x: 95.75,
+    z: -380,
     roadNodeId: 'direct_bridge_mid',
     vehicleAccessible: true,
     accentColor: '#22D3EE',
@@ -749,7 +923,7 @@ export const WORLD_DESTINATIONS: WorldDestination[] = [
     id: 'jtech_biodome',
     name: 'Solstice Geodesic Bio-Dome',
     shortName: 'Geodesic Bio-Dome',
-    subtitle: 'J-Tech City · Southwest Conservatory',
+    subtitle: 'Vision City · Southwest Conservatory',
     cityId: 'city2',
     category: 'landmark',
     x: 170,
@@ -763,7 +937,7 @@ export const WORLD_DESTINATIONS: WorldDestination[] = [
     id: 'jtech_pyramid',
     name: 'Nova Synth-Pyramid Arena',
     shortName: 'Synth-Pyramid',
-    subtitle: 'J-Tech City · Southeast District',
+    subtitle: 'Vision City · Southeast District',
     cityId: 'city2',
     category: 'landmark',
     x: 226,
@@ -777,7 +951,7 @@ export const WORLD_DESTINATIONS: WorldDestination[] = [
     id: 'jtech_overlook',
     name: 'Eastern Horizon Ocean Overlook',
     shortName: 'East Ocean Deck',
-    subtitle: 'J-Tech City · East End',
+    subtitle: 'Vision City · East End',
     cityId: 'city2',
     category: 'landmark',
     x: 248,
@@ -786,13 +960,26 @@ export const WORLD_DESTINATIONS: WorldDestination[] = [
     vehicleAccessible: true,
     accentColor: '#38BDF8',
   },
+  {
+    id: 'sunlit_island_station',
+    name: 'Banana Island & Bus Station',
+    shortName: 'Banana Island',
+    subtitle: 'Future Beach Destination · Stop 07',
+    cityId: 'city2',
+    category: 'landmark',
+    x: 216,
+    z: -124,
+    roadNodeId: 'j_island_station',
+    vehicleAccessible: true,
+    accentColor: '#14B8A6',
+  },
 
-  // --- KONOHA (HIDDEN LEAF VILLAGE) ---
+  // --- HIDDEN LEAF VILLAGE (city3) ---
   {
     id: 'konoha_gate',
-    name: 'Konoha Main Gate',
-    shortName: 'Konoha Gate',
-    subtitle: 'Konoha · Grand South Entrance',
+    name: 'Hidden Leaf Main Gate',
+    shortName: 'Hidden Leaf Gate',
+    subtitle: 'Hidden Leaf Village · Grand South Entrance',
     cityId: 'city3',
     category: 'city_hub',
     x: 0,
@@ -823,7 +1010,7 @@ export const WORLD_DESTINATIONS: WorldDestination[] = [
     ...getBuildingEntrance('ninja_academy'),
     id: 'ninja_academy',
     buildingId: 'ninja_academy',
-    shortName: 'Ninja Academy',
+    shortName: 'Shinobi Academy',
     roadNodeId: 'k_academy_ent',
     vehicleAccessible: true,
     vehicleRoadNodeId: 'k_t_north_2',
@@ -858,7 +1045,7 @@ export const WORLD_DESTINATIONS: WorldDestination[] = [
     id: 'konoha_central_pagoda',
     name: 'Central Village Grand Pagoda',
     shortName: 'Central Pagoda',
-    subtitle: 'Konoha · Grand Central Avenue',
+    subtitle: 'Hidden Leaf Village · Grand Central Avenue',
     cityId: 'city3',
     category: 'landmark',
     x: 0,
@@ -869,9 +1056,9 @@ export const WORLD_DESTINATIONS: WorldDestination[] = [
   },
   {
     id: 'konoha_hospital',
-    name: 'Konoha General Hospital',
-    shortName: 'Konoha Hospital',
-    subtitle: 'Konoha · Medical District',
+    name: 'Hidden Leaf General Hospital',
+    shortName: 'Leaf Hospital',
+    subtitle: 'Hidden Leaf Village · Medical District',
     cityId: 'city3',
     category: 'landmark',
     x: 26,
@@ -885,7 +1072,7 @@ export const WORLD_DESTINATIONS: WorldDestination[] = [
     id: 'konoha_civic_hall',
     name: 'Blue-Domed Civic Hall',
     shortName: 'Civic Hall',
-    subtitle: 'Konoha · Administration Block',
+    subtitle: 'Hidden Leaf Village · Administration Block',
     cityId: 'city3',
     category: 'landmark',
     x: -24,
@@ -897,9 +1084,9 @@ export const WORLD_DESTINATIONS: WorldDestination[] = [
   },
   {
     id: 'konoha_market',
-    name: 'Konoha Market Bazaar Square',
+    name: 'Hidden Leaf Market Bazaar Square',
     shortName: 'Market Bazaar',
-    subtitle: 'Konoha · South Shopping District',
+    subtitle: 'Hidden Leaf Village · South Shopping District',
     cityId: 'city3',
     category: 'landmark',
     x: 25,
@@ -913,7 +1100,7 @@ export const WORLD_DESTINATIONS: WorldDestination[] = [
     id: 'hokage_overlook',
     name: 'Hokage Mountain Overlook Terrace',
     shortName: 'Hokage Overlook',
-    subtitle: 'Konoha · 7 Hokage Stone Faces View',
+    subtitle: 'Hidden Leaf Village · 7 Hokage Stone Faces',
     cityId: 'city3',
     category: 'landmark',
     x: 0,
@@ -929,20 +1116,24 @@ export const WORLD_DESTINATIONS: WorldDestination[] = [
 // ============================================================================
 
 export function getPlayerZoneLabel(x: number, z: number): string {
-  if (z <= -782) return 'Konoha · Hidden Leaf Village';
+  if (z <= -782) return 'Hidden Leaf Village';
+  if (isPointOnSunlitIsland(x, z, 3.5)) return 'Banana Island & Bus Station';
+  if (getIslandCausewaySurfaceInfo(x, z).onCauseway) return 'Banana Island Causeway';
   if (z < -42 && Math.abs(x) < 50) return 'Shinobi North Expressway';
   if (x > 55 && x < 143 && Math.abs(z) < 12) return 'Golden Horizon Bridge';
-  if (z < -25 && x > 14 && x < 192) {
-    // Check proximity to J-Tech <-> Konoha bridge
-    const dx = -198;
-    const dz = -705;
-    const t = Math.max(0, Math.min(1, ((x - 198) * dx + (z + 15) * dz) / (dx * dx + dz * dz)));
-    const px = 198 + t * dx;
-    const pz = -15 + t * dz;
-    if (Math.hypot(x - px, z - pz) < 28) return 'J-Tech–Konoha Express Skybridge';
+  if (getSkybridgeSurfaceInfo(x, z, 28).onDeck) {
+    return 'Great Naruto Bridge';
   }
-  if (x > 136) return 'J-Tech City';
-  return 'Visions City';
+  if (x > 136) return 'Vision City';
+  const rCity1 = Math.hypot(x, z);
+  const angCity1 = Math.atan2(z, x);
+  if (
+    (z >= 44 && angCity1 >= 0.36 && angCity1 <= 2.78 && rCity1 >= 52 && rCity1 <= 82) ||
+    (Math.abs(x) <= 3.2 && z >= 55 && z <= 82)
+  ) {
+    return 'South Harbor Beach';
+  }
+  return 'Fonima';
 }
 
 export function getCanvasHeadingAngle(rotationY: number): number {
@@ -1611,15 +1802,30 @@ export function drawGerminWorldMap({
   ctx.fillStyle = '#5c4632';
   ctx.fillRect(hmTL.x, hmTL.y, hmBR.x - hmTL.x, hmBR.y - hmTL.y);
 
-  // Visions City Island (center 0, 0, radius 63.5m)
+  // Visions City (Fonima) Island (center 0, 0) + South Harbor Beach shallow turquoise lagoon & golden sandy shore
   const vCenter = toPx(0, 0);
+  // Shallow turquoise reef rim around South Harbor Beach (ang 0.34..2.80)
+  ctx.fillStyle = '#0e5266';
+  ctx.beginPath();
+  ctx.arc(vCenter.x, vCenter.y, Math.max(2, 82 * scale), 0.30, 2.84);
+  ctx.lineTo(vCenter.x, vCenter.y);
+  ctx.closePath();
+  ctx.fill();
   ctx.fillStyle = '#142933';
   ctx.beginPath();
   ctx.arc(vCenter.x, vCenter.y, Math.max(2, 66 * scale), 0, Math.PI * 2);
   ctx.fill();
+  // Lush green Fonima parkland base
   ctx.fillStyle = '#223833';
   ctx.beginPath();
   ctx.arc(vCenter.x, vCenter.y, Math.max(2, 62 * scale), 0, Math.PI * 2);
+  ctx.fill();
+  // Warm cream-golden South Harbor Beach shoreline crescent along southern coast
+  ctx.fillStyle = '#d6b67c';
+  ctx.beginPath();
+  ctx.arc(vCenter.x, vCenter.y, Math.max(2, 73.2 * scale), 0.34, 2.80);
+  ctx.arc(vCenter.x, vCenter.y, Math.max(2, 57.5 * scale), 2.80, 0.34, true);
+  ctx.closePath();
   ctx.fill();
 
   // Visions City Central Park Lawn
@@ -1637,6 +1843,32 @@ export function drawGerminWorldMap({
   ctx.fillStyle = '#1f293b';
   ctx.beginPath();
   ctx.arc(jCenter.x, jCenter.y, Math.max(2, 59.5 * scale), 0, Math.PI * 2);
+  ctx.fill();
+
+  // Sunlit Bay Island (center 218, -130, natural organic coastal shape)
+  const traceSunlitIslandPath = (radiusOffset: number) => {
+    ctx.beginPath();
+    const steps = 48;
+    for (let i = 0; i <= steps; i++) {
+      const th = (i / steps) * Math.PI * 2;
+      const r = getSunlitIslandRadiusAtAngle(th) + radiusOffset;
+      const p = toPx(
+        SUNLIT_ISLAND_CENTER.x + Math.cos(th) * r,
+        SUNLIT_ISLAND_CENTER.z + Math.sin(th) * r
+      );
+      if (i === 0) ctx.moveTo(p.x, p.y);
+      else ctx.lineTo(p.x, p.y);
+    }
+    ctx.closePath();
+  };
+  ctx.fillStyle = '#0e4152';
+  traceSunlitIslandPath(6.0);
+  ctx.fill();
+  ctx.fillStyle = '#8b7355';
+  traceSunlitIslandPath(2.4);
+  ctx.fill();
+  ctx.fillStyle = '#244b3c';
+  traceSunlitIslandPath(0);
   ctx.fill();
 
   // 3. Rivers & Streams
@@ -1795,9 +2027,11 @@ export function drawGerminWorldMap({
   if (!isMinimap) {
     // District/City titles when zoomed out or mid-zoom
     const cityTitles: { text: string; x: number; z: number; sub?: string }[] = [
-      { text: 'VISIONS CITY', x: 0, z: 54 },
-      { text: 'J-TECH CITY', x: 198, z: 54 },
-      { text: 'KONOHA', x: 0, z: -996, sub: 'HIDDEN LEAF VILLAGE' },
+      { text: 'FONIMA', x: 0, z: 28 },
+      { text: 'SOUTH HARBOR BEACH', x: 0, z: 57, sub: 'SANDY COAST & PIER' },
+      { text: 'VISION CITY', x: 198, z: 54 },
+      { text: 'BANANA ISLAND', x: 218, z: -156, sub: 'COASTAL STATION' },
+      { text: 'HIDDEN LEAF VILLAGE', x: 0, z: -996 },
     ];
     ctx.textAlign = 'center';
     for (const ct of cityTitles) {
@@ -2070,16 +2304,7 @@ export function resolveVehicleWorldCollision(
   let hitObstacleId: string | undefined;
 
   // Determine whether vehicle is currently on the raised J-Tech–Konoha Express Skybridge deck
-  let onSkybridgeDeck = false;
-  const sbDx = 0 - 198;
-  const sbDz = -720 - -15;
-  const sbLenSq = sbDx * sbDx + sbDz * sbDz;
-  const sbT = Math.max(0, Math.min(1, ((x - 198) * sbDx + (z - -15) * sbDz) / sbLenSq));
-  const projX = 198 + sbDx * sbT;
-  const projZ = -15 + sbDz * sbT;
-  if (Math.hypot(x - projX, z - projZ) <= 5.6) {
-    onSkybridgeDeck = true;
-  }
+  const onSkybridgeDeck = getSkybridgeSurfaceInfo(x, z, 5.8).onDeck;
 
   // Exact circular collider for J-Tech Cyber-Core Gyroscope Fountain at (198, 0), radius 3.85m
   const fdx = outX - 198;
@@ -2138,8 +2363,12 @@ export function getRoadSpeedLimitAtPosition(x: number, z: number): number {
     return 15.8;
   }
   // J-Tech–Konoha Express Skybridge
-  if (z < -22 && z > -715 && x > 6 && x < 194) {
+  if (getSkybridgeSurfaceInfo(x, z, 8.5).onDeck) {
     return 18.5;
+  }
+  // Sunlit Bay Causeway & Island Station Loop
+  if (getIslandCausewaySurfaceInfo(x, z).onCauseway || isPointOnSunlitIsland(x, z, 4)) {
+    return 9.6;
   }
   // Konoha Village earthen / stone streets
   if (z <= -784) {

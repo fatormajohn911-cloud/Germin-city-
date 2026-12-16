@@ -77,13 +77,21 @@ import {
   resolveVisionsCompoundCollision,
 } from '../utils/visionsCityCompounds';
 import {
+  clampPointToSunlitIsland,
   computeAutopilotTargetSpeed,
   findNearestRoadProjection,
   formatDistanceMeters,
+  getIslandCausewaySurfaceInfo,
+  getSkybridgeSurfaceInfo,
+  getSunlitIslandRadiusAtAngle,
   GpsRoute,
+  isPointOnSunlitIsland,
   resolveVehicleWorldCollision,
+  SKYBRIDGE_SPINE_SAMPLES,
+  SUNLIT_ISLAND_CENTER,
   VehicleMarkerPose,
 } from '../utils/worldMapNavigation';
+import { createSignboardToolkit } from '../utils/worldSignboardBuilder';
 
 export type { CameraViewMode };
 
@@ -186,7 +194,7 @@ export const BUS_STOP_STATIONS: BusStopStationDef[] = [
     waypointIdx: 0,
     name: 'North Academy & Solaris Bus Stop',
     shortName: 'Academy & Solaris',
-    zone: 'Visions City · North',
+    zone: 'Fonima · North',
     x: -10.5,
     z: -10.5,
     shelterX: -14.2,
@@ -201,7 +209,7 @@ export const BUS_STOP_STATIONS: BusStopStationDef[] = [
     waypointIdx: 1,
     name: 'Sunbeam Café & River Bus Stop',
     shortName: 'Sunbeam Café & River',
-    zone: 'Visions City · West',
+    zone: 'Fonima · West',
     x: -10.5,
     z: 10.5,
     shelterX: -7.2,
@@ -216,7 +224,7 @@ export const BUS_STOP_STATIONS: BusStopStationDef[] = [
     waypointIdx: 2,
     name: 'Central Starlight Park & Harbor Stop',
     shortName: 'Starlight Park & Harbor',
-    zone: 'Visions City · South-East',
+    zone: 'Fonima · South-East',
     x: 10.5,
     z: 10.5,
     shelterX: 14.2,
@@ -246,7 +254,7 @@ export const BUS_STOP_STATIONS: BusStopStationDef[] = [
     waypointIdx: 7,
     name: 'Cyber-Horizon Grand Plaza Station',
     shortName: 'Cyber-Horizon Plaza',
-    zone: 'J-Tech City · Central',
+    zone: 'Vision City · Central',
     x: 182.0,
     z: 1.65,
     shelterX: 182.0,
@@ -261,7 +269,7 @@ export const BUS_STOP_STATIONS: BusStopStationDef[] = [
     waypointIdx: 9,
     name: 'Astral Lagoon & Bio-Dome Station',
     shortName: 'Astral Lagoon Loop',
-    zone: 'J-Tech City · South Plaza',
+    zone: 'Vision City · South Plaza',
     x: 198.0,
     z: 8.2,
     shelterX: 198.0,
@@ -271,12 +279,27 @@ export const BUS_STOP_STATIONS: BusStopStationDef[] = [
     accentColor: '#22d3ee',
   },
   {
-    id: 'stop_konoha_gate',
+    id: 'stop_sunlit_island',
     code: '07',
     waypointIdx: 15,
-    name: 'Konoha Main Gate Arrival Terminal',
-    shortName: 'Konoha Main Gate',
-    zone: 'Konoha · South Entrance',
+    name: 'Banana Island Bus Station',
+    shortName: 'Banana Island',
+    zone: 'Banana Island · Station',
+    x: 216.0,
+    z: -124.0,
+    shelterX: 216.0,
+    shelterZ: -129.2,
+    shelterRotY: 0,
+    exitOffset: [0.0, -2.8],
+    accentColor: '#14b8a6',
+  },
+  {
+    id: 'stop_konoha_gate',
+    code: '08',
+    waypointIdx: 26,
+    name: 'Hidden Leaf Main Gate Terminal',
+    shortName: 'Hidden Leaf Gate',
+    zone: 'Hidden Leaf · South Entrance',
     x: 0.0,
     z: -800.0,
     shelterX: -8.2,
@@ -287,11 +310,11 @@ export const BUS_STOP_STATIONS: BusStopStationDef[] = [
   },
   {
     id: 'stop_konoha_hospital',
-    code: '08',
-    waypointIdx: 18,
-    name: 'Konoha Hospital & Central Ave Stop',
-    shortName: 'Konoha Hospital',
-    zone: 'Konoha · Medical District',
+    code: '09',
+    waypointIdx: 29,
+    name: 'Hidden Leaf Hospital & Central Ave Stop',
+    shortName: 'Leaf Hospital',
+    zone: 'Hidden Leaf · Medical District',
     x: 26.0,
     z: -872.0,
     shelterX: 26.0,
@@ -302,11 +325,11 @@ export const BUS_STOP_STATIONS: BusStopStationDef[] = [
   },
   {
     id: 'stop_konoha_hokage',
-    code: '09',
-    waypointIdx: 23,
+    code: '10',
+    waypointIdx: 34,
     name: 'Hokage Plaza & Kage HQ Terminal',
     shortName: 'Hokage Plaza HQ',
-    zone: 'Konoha · North Central',
+    zone: 'Hidden Leaf · North Central',
     x: 0.0,
     z: -924.0,
     shelterX: -9.2,
@@ -317,8 +340,8 @@ export const BUS_STOP_STATIONS: BusStopStationDef[] = [
   },
   {
     id: 'stop_sakura_crossing',
-    code: '10',
-    waypointIdx: 30,
+    code: '11',
+    waypointIdx: 41,
     name: 'Sakura Crossing Post Town Station',
     shortName: 'Sakura Crossing',
     zone: 'Shinobi Expressway · Countryside',
@@ -407,7 +430,7 @@ export const CityViewport3D: React.FC<CityViewport3DProps> = ({
     sceneElapsed: 0,
     scenes: [
       {
-        title: 'Visions City · Starlight Park',
+        title: 'Fonima · Starlight Park',
         subtitle: 'Modern urban heart, central fountain & residential compounds',
         duration: 9.0,
         camStart: new THREE.Vector3(-24, 11, 28),
@@ -425,7 +448,7 @@ export const CityViewport3D: React.FC<CityViewport3DProps> = ({
         lookEnd: new THREE.Vector3(145, 2.5, 0),
       },
       {
-        title: 'J-Tech City · Cyber-Core Plaza',
+        title: 'Vision City · Cyber-Core Plaza',
         subtitle: 'Floating anti-gravity gyroscope core & futuristic skyline',
         duration: 9.5,
         camStart: new THREE.Vector3(162, 22, -32),
@@ -434,8 +457,8 @@ export const CityViewport3D: React.FC<CityViewport3DProps> = ({
         lookEnd: new THREE.Vector3(198, 2.8, 12),
       },
       {
-        title: 'Direct Express Skybridge',
-        subtitle: 'Engineered two-lane elevated highway across the mountains',
+        title: 'Great Naruto Bridge',
+        subtitle: 'Elevated two-lane landmark bridge linking Vision City & Hidden Leaf',
         duration: 11.0,
         camStart: new THREE.Vector3(180, 24, -90),
         camEnd: new THREE.Vector3(40, 20, -580),
@@ -452,7 +475,7 @@ export const CityViewport3D: React.FC<CityViewport3DProps> = ({
         lookEnd: new THREE.Vector3(0, 4.0, -680),
       },
       {
-        title: 'Konoha Hidden Leaf · Hokage Monument',
+        title: 'Hidden Leaf Village · Hokage Monument',
         subtitle: 'Traditional shinobi village, crimson HQ & mountain overlook',
         duration: 11.5,
         camStart: new THREE.Vector3(-48, 30, -785),
@@ -463,7 +486,7 @@ export const CityViewport3D: React.FC<CityViewport3DProps> = ({
     ],
   });
   const [movieTourUi, setMovieTourUi] = useState({
-    title: 'Visions City · Starlight Park',
+    title: 'Fonima · Starlight Park',
     subtitle: 'Modern urban heart, central fountain & residential compounds',
     index: 0,
     total: 6,
@@ -516,12 +539,16 @@ export const CityViewport3D: React.FC<CityViewport3DProps> = ({
   const screenRotationRef = useRef<0 | 90 | -90>(screenRotation);
   screenRotationRef.current = screenRotation;
 
+  const droneTouchThrustRef = useRef({ forward: 0, strafe: 0 });
+
   // Synchronize Camera Mode prop from App & SettingsModal
   useEffect(() => {
     if (cameraMode) {
       setCameraViewMode(cameraMode);
       cameraViewModeRef.current = cameraMode;
       applyCameraViewPresetRef.current?.(cameraMode);
+      droneTouchThrustRef.current = { forward: 0, strafe: 0 };
+      droneFlightRef.current.verticalVelocity = 0;
       if (cameraMode === 'drone') {
         droneFlightRef.current.active = false;
       }
@@ -535,47 +562,17 @@ export const CityViewport3D: React.FC<CityViewport3DProps> = ({
     cameraViewModeRef.current = mode;
     applyCameraViewPresetRef.current?.(mode);
     callbacksRef.current.onCameraModeChange?.(mode);
+    droneTouchThrustRef.current = { forward: 0, strafe: 0 };
+    droneFlightRef.current.verticalVelocity = 0;
     if (mode === 'drone') {
       droneFlightRef.current.active = false;
     }
-  };
-
-  const prevMovieScene = () => {
-    const tour = movieTourRef.current;
-    tour.sceneElapsed = 0;
-    tour.sceneIndex = (tour.sceneIndex - 1 + tour.scenes.length) % tour.scenes.length;
-    const scene = tour.scenes[tour.sceneIndex];
-    setMovieTourUi((prev) => ({
-      ...prev,
-      index: tour.sceneIndex,
-      title: scene.title,
-      subtitle: scene.subtitle,
-    }));
-  };
-
-  const nextMovieScene = () => {
-    const tour = movieTourRef.current;
-    tour.sceneElapsed = 0;
-    tour.sceneIndex = (tour.sceneIndex + 1) % tour.scenes.length;
-    const scene = tour.scenes[tour.sceneIndex];
-    setMovieTourUi((prev) => ({
-      ...prev,
-      index: tour.sceneIndex,
-      title: scene.title,
-      subtitle: scene.subtitle,
-    }));
   };
 
   const toggleMoviePlay = () => {
     const tour = movieTourRef.current;
     tour.isPlaying = !tour.isPlaying;
     setMovieTourUi((prev) => ({ ...prev, isPlaying: tour.isPlaying }));
-  };
-
-  const toggleMovieSpeed = () => {
-    const tour = movieTourRef.current;
-    tour.speed = tour.speed === 1 ? 2 : 1;
-    setMovieTourUi((prev) => ({ ...prev, speed: tour.speed }));
   };
 
   const jumpSatelliteTo = (x: number, z: number, alt?: number) => {
@@ -707,7 +704,7 @@ export const CityViewport3D: React.FC<CityViewport3DProps> = ({
   }>({
     passengerIds: [],
     phase: 'driving',
-    stopName: 'Visions City ↔ J-Tech City Loop',
+    stopName: 'Fonima ↔ Vision City Loop',
     activeStopId: null,
     nextStopId: 'stop_cafe',
     speedKmh: 44,
@@ -877,22 +874,138 @@ export const CityViewport3D: React.FC<CityViewport3DProps> = ({
     const container = mountRef.current;
     if (!container) return;
 
+    // South Harbor Beach pure coastal contour & elevation helpers (shared across mesh, walking & signboards)
+    const SOUTH_BEACH_ANG_MIN = 0.34;
+    const SOUTH_BEACH_ANG_MAX = 2.80;
+
+    const getSouthHarborArcWeight = (ang: number): number => {
+      if (ang <= SOUTH_BEACH_ANG_MIN || ang >= SOUTH_BEACH_ANG_MAX) return 0;
+      const inT = THREE.MathUtils.smoothstep(ang, SOUTH_BEACH_ANG_MIN, SOUTH_BEACH_ANG_MIN + 0.22);
+      const outT = 1 - THREE.MathUtils.smoothstep(ang, SOUTH_BEACH_ANG_MAX - 0.22, SOUTH_BEACH_ANG_MAX);
+      return inT * outT;
+    };
+
+    const getSouthHarborGrassEdgeRadius = (ang: number): number => {
+      const w = getSouthHarborArcWeight(ang);
+      if (w <= 0) return 64.8;
+      const coveDepth =
+        8.9 - 1.05 * Math.cos((ang - Math.PI / 2) * 2.2) + 0.65 * Math.sin(ang * 3.1);
+      // Keep natural coastal headland rise around the Southeast Lighthouse (ang ≈ 0.808)
+      const lhDiff = (ang - 0.808) / 0.14;
+      const headlandBump = 4.4 * Math.exp(-lhDiff * lhDiff);
+      return 64.8 - w * coveDepth + headlandBump * w;
+    };
+
+    const getSouthHarborShoreRadius = (ang: number): number => {
+      const coveCurve =
+        72.6 + 1.55 * Math.cos((ang - Math.PI / 2) * 2.0) - 0.85 * Math.sin((ang - 1.1) * 3.2);
+      const lhDiff = (ang - 0.808) / 0.16;
+      const headlandPoint = 2.1 * Math.exp(-lhDiff * lhDiff);
+      return coveCurve + headlandPoint;
+    };
+
+    const getSouthHarborBeachElevation = (x: number, z: number): number => {
+      if (z <= 5) return 0;
+      const r = Math.hypot(x, z);
+      const ang = Math.atan2(z, x);
+      const w = getSouthHarborArcWeight(ang);
+      if (w <= 0.0001) return 0;
+
+      const rGrass = getSouthHarborGrassEdgeRadius(ang);
+      const rBerm = rGrass + 2.3;
+      const rShore = getSouthHarborShoreRadius(ang);
+      const rToe = rShore + 9.5;
+
+      if (r <= rGrass - 2.6) return 0.02;
+
+      let y = 0.02;
+      if (r < rBerm) {
+        const t = THREE.MathUtils.smoothstep(r, rGrass - 2.6, rBerm);
+        y = THREE.MathUtils.lerp(0.02, 0.075, t);
+      } else if (r <= rShore) {
+        const t = (r - rBerm) / Math.max(0.5, rShore - rBerm);
+        const ripple = Math.sin(t * Math.PI * 3.0 + ang * 4.0) * 0.014 * Math.sin(t * Math.PI);
+        y = THREE.MathUtils.lerp(0.075, -0.85, Math.pow(t, 1.12)) + ripple;
+      } else if (r <= rToe) {
+        const t = (r - rShore) / Math.max(0.5, rToe - rShore);
+        y = THREE.MathUtils.lerp(-0.85, -1.75, THREE.MathUtils.smoothstep(t, 0, 1));
+      } else {
+        y = -1.75;
+      }
+
+      // Keep South Harbor Promenade road/sidewalk base cleanly clear of overlapping sand
+      if (Math.abs(x) < 2.75 && z < 56.6) {
+        const promFlatten = 1 - THREE.MathUtils.smoothstep(Math.abs(x), 2.1, 2.75);
+        y = THREE.MathUtils.lerp(y, 0.015, promFlatten);
+      }
+
+      // Keep grounded coastal headland plateau under the Lighthouse (44, 46)
+      const dLH = Math.hypot(x - 44, z - 46);
+      if (dLH < 9.5) {
+        const lhBlend = 1 - THREE.MathUtils.smoothstep(dLH, 4.8, 9.5);
+        y = THREE.MathUtils.lerp(y, 0.0, lhBlend);
+      }
+
+      return THREE.MathUtils.lerp(0.02, y, w);
+    };
+
+    // Beach signboard & lighthouse foot-collision obstacles in South Harbor Beach
+    const southBeachObstacles: [number, number, number][] = [
+      [44, 46, 4.5], // Lighthouse rock base
+      [-5.2, 52.0, 1.85], // Sign 1: Main Beach Entrance
+      [5.4, 32.5, 1.8], // Sign 2: Promenade Mid Billboard
+      [5.2, 54.4, 1.55], // Sign 3: Pier Entrance Stand
+      [38.0, 51.0, 1.55], // Sign 4: Lighthouse Vista Stand
+      [-5.4, 17.5, 1.8], // Sign 5: Roadside Approach Billboard
+      [-20.5, 45.2, 1.0], // Sign 6: West Coastal Trail Totem
+    ];
+
+    const resolveSouthBeachObstacleCollision = (
+      px: number,
+      pz: number,
+      collisionRadius: number
+    ): { x: number; z: number } => {
+      let rx = px;
+      let rz = pz;
+      for (const [ox, oz, orad] of southBeachObstacles) {
+        const dx = rx - ox;
+        const dz = rz - oz;
+        const dist = Math.hypot(dx, dz);
+        const minD = orad + collisionRadius;
+        if (dist < minD) {
+          if (dist < 0.001) {
+            rx = ox;
+            rz = oz + minD;
+          } else {
+            rx = ox + (dx / dist) * minD;
+            rz = oz + (dz / dist) * minD;
+          }
+        }
+      }
+      return { x: rx, z: rz };
+    };
+
     function clampToWalkableWorld(
       rawX: number,
       rawZ: number,
       collisionRadius = 0.36
     ): { x: number; z: number } {
       // Direct J-Tech to Konoha Express Skybridge corridor check
-      const sbDx = 0 - 198;
-      const sbDz = -720 - (-15);
-      const sbLenSq = sbDx * sbDx + sbDz * sbDz;
-      const sbT = ((rawX - 198) * sbDx + (rawZ - (-15)) * sbDz) / sbLenSq;
-      if (sbT >= -0.02 && sbT <= 1.02) {
-        const projX = 198 + sbDx * sbT;
-        const projZ = -15 + sbDz * sbT;
-        if (Math.hypot(rawX - projX, rawZ - projZ) <= 5.8 + collisionRadius) {
-          return { x: rawX, z: rawZ };
-        }
+      if (getSkybridgeSurfaceInfo(rawX, rawZ, 5.4 + collisionRadius).onDeck) {
+        return { x: rawX, z: rawZ };
+      }
+      // Sunlit Bay Island Access Causeway & walkable Sunlit Bay Island
+      if (
+        getIslandCausewaySurfaceInfo(rawX, rawZ).onCauseway ||
+        (Math.abs(rawX - 198) <= 4.6 + collisionRadius && rawZ <= -47 && rawZ >= -106)
+      ) {
+        return { x: rawX, z: rawZ };
+      }
+      if (isPointOnSunlitIsland(rawX, rawZ, -(0.8 + collisionRadius))) {
+        return { x: rawX, z: rawZ };
+      }
+      if (rawX >= 170 && rawX <= 202 && rawZ <= -42 && rawZ >= -53) {
+        return { x: rawX, z: rawZ };
       }
       if (rawZ <= -788 && rawZ >= -974 && Math.abs(rawX) <= 114) {
         return { x: rawX, z: rawZ };
@@ -907,12 +1020,27 @@ export const CityViewport3D: React.FC<CityViewport3DProps> = ({
         return { x: rawX, z: rawZ };
       }
       const distCity1 = Math.hypot(rawX, rawZ);
+      const angCity1 = Math.atan2(rawZ, rawX);
+      const inSouthBeachSector =
+        rawZ > 10 && angCity1 >= SOUTH_BEACH_ANG_MIN + 0.04 && angCity1 <= SOUTH_BEACH_ANG_MAX - 0.04;
+      if (inSouthBeachSector && distCity1 <= 76) {
+        const beachWalkMaxR = getSouthHarborShoreRadius(angCity1) - (0.55 + collisionRadius);
+        const clampedR = Math.min(distCity1, beachWalkMaxR);
+        const bx = distCity1 > 0.001 ? (rawX / distCity1) * clampedR : rawX;
+        const bz = distCity1 > 0.001 ? (rawZ / distCity1) * clampedR : rawZ;
+        const comp = resolveVisionsCompoundCollision(bx, bz, collisionRadius);
+        return resolveSouthBeachObstacleCollision(comp.x, comp.z, collisionRadius);
+      }
       if (distCity1 <= 63.5) {
-        return resolveVisionsCompoundCollision(rawX, rawZ, collisionRadius);
+        const comp = resolveVisionsCompoundCollision(rawX, rawZ, collisionRadius);
+        return resolveSouthBeachObstacleCollision(comp.x, comp.z, collisionRadius);
       }
       const distCity2 = Math.hypot(rawX - 198, rawZ);
       if (distCity2 <= 58.8) {
         return { x: rawX, z: rawZ };
+      }
+      if (rawX >= 165 && rawZ <= -88 && rawZ >= -185) {
+        return clampPointToSunlitIsland(rawX, rawZ, 1.0 + collisionRadius);
       }
       if (rawZ < -55 && rawZ > -785) {
         return {
@@ -939,12 +1067,15 @@ export const CityViewport3D: React.FC<CityViewport3DProps> = ({
           z: Math.sin(ang2) * 58.8,
         };
       }
-      const ang1 = Math.atan2(rawZ, rawX);
-      return resolveVisionsCompoundCollision(
-        Math.cos(ang1) * 63.5,
-        Math.sin(ang1) * 63.5,
+      const edgeR = inSouthBeachSector
+        ? getSouthHarborShoreRadius(angCity1) - (0.55 + collisionRadius)
+        : 63.5;
+      const comp = resolveVisionsCompoundCollision(
+        Math.cos(angCity1) * edgeR,
+        Math.sin(angCity1) * edgeR,
         collisionRadius
       );
+      return resolveSouthBeachObstacleCollision(comp.x, comp.z, collisionRadius);
     }
 
     function getBridgeSurfaceElevation(px: number, pz: number): number {
@@ -953,18 +1084,27 @@ export const CityViewport3D: React.FC<CityViewport3DProps> = ({
         if (px > 138) return ((143 - px) / 5) * 0.22;
         return 0.22;
       }
-      // J-Tech - Konoha Express Skybridge elevation
-      const sbDx = 0 - 198;
-      const sbDz = -720 - (-15);
-      const sbLenSq = sbDx * sbDx + sbDz * sbDz;
-      const t = ((px - 198) * sbDx + (pz - (-15)) * sbDz) / sbLenSq;
-      if (t >= -0.05 && t <= 1.05) {
-        const projX = 198 + t * sbDx;
-        const projZ = -15 + t * sbDz;
-        if (Math.hypot(px - projX, pz - projZ) <= 5.8) {
-          const archH = Math.max(0, 4 * t * (1 - t));
-          return 0.22 + archH * 1.18;
+      const sb = getSkybridgeSurfaceInfo(px, pz, 5.8);
+      if (sb.onDeck) {
+        return sb.y;
+      }
+      const cw = getIslandCausewaySurfaceInfo(px, pz);
+      if (cw.onCauseway) {
+        return cw.y;
+      }
+      // South Harbor Boardwalk Pier deck & Promenade-to-Pier ramp
+      if (Math.abs(px) <= 2.6 && pz >= 55.2 && pz <= 80.2) {
+        if (pz < 56.2) {
+          return THREE.MathUtils.lerp(0.095, 0.23, (pz - 55.2) / 1.0);
         }
+        return 0.23;
+      }
+      // South Harbor Beach gentle sandy slope & Lighthouse headland
+      if (pz > 8 && px * px + pz * pz > 50 * 50) {
+        if (Math.abs(px) <= 2.58 && pz <= 55.2) {
+          return 0;
+        }
+        return getSouthHarborBeachElevation(px, pz);
       }
       return 0;
     }
@@ -1248,23 +1388,23 @@ export const CityViewport3D: React.FC<CityViewport3DProps> = ({
     waterMesh.receiveShadow = true;
     worldGroup.add(waterMesh);
 
-    // Shallow Turquoise Coastal Lagoon Reef Shelf around the Island
+    // Shallow Turquoise Coastal Lagoon Reef Shelf around the Island (tucked below shoreline -0.85)
     const lagoonGeo = new THREE.CylinderGeometry(84, 96, 1.4, 72);
     const lagoonMat = new THREE.MeshStandardMaterial({
       color: '#22d3ee',
       map: waterNormalTex,
       emissive: '#0891b2',
-      emissiveIntensity: 0.12,
+      emissiveIntensity: 0.14,
       roughness: 0.2,
       metalness: 0.12,
       transparent: true,
       opacity: 0.68,
     });
     const lagoonMesh = new THREE.Mesh(lagoonGeo, lagoonMat);
-    lagoonMesh.position.set(0, -1.52, 0);
+    lagoonMesh.position.set(0, -1.68, 0);
     worldGroup.add(lagoonMesh);
 
-    // Animated White Sea-Foam Shoreline Wave Rings washing onto the golden sand beach
+    // Animated White Sea-Foam Shoreline Wave Rings (trimmed to non-South-Harbor coast; South Harbor uses organic surf ribbons)
     const foamRingMat1 = new THREE.MeshBasicMaterial({
       color: '#f0f9ff',
       transparent: true,
@@ -1277,12 +1417,20 @@ export const CityViewport3D: React.FC<CityViewport3DProps> = ({
       opacity: 0.52,
       side: THREE.DoubleSide,
     });
-    const foamRing1 = new THREE.Mesh(new THREE.RingGeometry(71.2, 72.8, 72), foamRingMat1);
+    const nonBeachRingThetaStart = -SOUTH_BEACH_ANG_MIN;
+    const nonBeachRingThetaLen = Math.PI * 2 - (SOUTH_BEACH_ANG_MAX - SOUTH_BEACH_ANG_MIN);
+    const foamRing1 = new THREE.Mesh(
+      new THREE.RingGeometry(71.2, 72.8, 60, 1, nonBeachRingThetaStart, nonBeachRingThetaLen),
+      foamRingMat1
+    );
     foamRing1.rotation.x = -Math.PI / 2;
     foamRing1.position.y = -0.74;
     worldGroup.add(foamRing1);
 
-    const foamRing2 = new THREE.Mesh(new THREE.RingGeometry(73.4, 74.8, 72), foamRingMat2);
+    const foamRing2 = new THREE.Mesh(
+      new THREE.RingGeometry(73.4, 74.8, 60, 1, nonBeachRingThetaStart, nonBeachRingThetaLen),
+      foamRingMat2
+    );
     foamRing2.rotation.x = -Math.PI / 2;
     foamRing2.position.y = -0.76;
     worldGroup.add(foamRing2);
@@ -1298,29 +1446,390 @@ export const CityViewport3D: React.FC<CityViewport3DProps> = ({
     deepBedrock.receiveShadow = true;
     worldGroup.add(deepBedrock);
 
-    // Golden Sandy Beach Shoreline & Sloping Coastal Cove Ring (Top at y = -0.06, cleanly below grass!)
+    // Non-South-Harbor Coastal Shoreline Ring (tucked cleanly beneath South Harbor Beach in the south cove!)
     const beachMat = new THREE.MeshStandardMaterial({
       map: sandTex,
       color: '#ffffff',
       roughness: 0.82,
     });
-    const beachSlope = new THREE.Mesh(new THREE.CylinderGeometry(64.8, 73.6, 1.44, 72), beachMat);
+    const beachSlopeGeo = new THREE.CylinderGeometry(64.8, 73.6, 1.44, 72);
+    {
+      const pos = beachSlopeGeo.getAttribute('position') as THREE.BufferAttribute;
+      for (let i = 0; i < pos.count; i++) {
+        const vx = pos.getX(i);
+        const vy = pos.getY(i);
+        const vz = pos.getZ(i);
+        const vr = Math.hypot(vx, vz);
+        if (vr < 1) continue;
+        const ang = Math.atan2(vz, vx);
+        const w = getSouthHarborArcWeight(ang);
+        if (w > 0) {
+          const rIn = getSouthHarborGrassEdgeRadius(ang) - 2.4;
+          const targetR = vy > 0 ? rIn : rIn + 3.0;
+          const newR = THREE.MathUtils.lerp(vr, targetR, w);
+          pos.setX(i, (vx / vr) * newR);
+          pos.setZ(i, (vz / vr) * newR);
+          pos.setY(i, vy - 0.16 * w);
+        }
+      }
+      beachSlopeGeo.computeVertexNormals();
+    }
+    const beachSlope = new THREE.Mesh(beachSlopeGeo, beachMat);
     beachSlope.position.set(0, -0.78, 0);
     beachSlope.receiveShadow = true;
     beachSlope.userData = { type: 'ground' };
     worldGroup.add(beachSlope);
 
-    // Sculpted Coastal Stone Retaining Ledge (Top at y = -0.08, strictly below groundMesh so it never overlaps!)
-    const cliffMesh = new THREE.Mesh(new THREE.CylinderGeometry(64.9, 66.4, 0.88, 72), bedrockMat);
+    // Sculpted Coastal Stone Retaining Ledge (recedes cleanly beneath the grass-sand edge along South Harbor Beach!)
+    const cliffGeo = new THREE.CylinderGeometry(64.9, 66.4, 0.88, 72);
+    {
+      const pos = cliffGeo.getAttribute('position') as THREE.BufferAttribute;
+      for (let i = 0; i < pos.count; i++) {
+        const vx = pos.getX(i);
+        const vy = pos.getY(i);
+        const vz = pos.getZ(i);
+        const vr = Math.hypot(vx, vz);
+        if (vr < 1) continue;
+        const ang = Math.atan2(vz, vx);
+        const w = getSouthHarborArcWeight(ang);
+        if (w > 0) {
+          const rIn = getSouthHarborGrassEdgeRadius(ang) - 2.8;
+          const newR = THREE.MathUtils.lerp(vr, rIn, w);
+          pos.setX(i, (vx / vr) * newR);
+          pos.setZ(i, (vz / vr) * newR);
+          pos.setY(i, vy - 0.22 * w);
+        }
+      }
+      cliffGeo.computeVertexNormals();
+    }
+    const cliffMesh = new THREE.Mesh(cliffGeo, bedrockMat);
     cliffMesh.position.set(0, -0.52, 0);
     cliffMesh.receiveShadow = true;
     worldGroup.add(cliffMesh);
 
-    // Natural Coastal Boulders & Sea Rocks along the Island Shoreline
+    // 4C-SOUTH. SOUTH HARBOR BEACH — Sculpted Golden-Cream Sandy Cove, Shallow Turquoise Water & Moving Sea Foam
+    const southBeachAngSegs = 84;
+    const southBeachRadSegs = 26;
+    const southBeachVerts: number[] = [];
+    const southBeachUvs: number[] = [];
+    const southBeachColors: number[] = [];
+    const southBeachIndices: number[] = [];
+
+    const colGrassBlend = new THREE.Color('#95d57a');
+    const colCreamSand = new THREE.Color('#fff9e6');
+    const colGoldSand = new THREE.Color('#f7dfa8');
+    const colWarmForeshore = new THREE.Color('#e8be78');
+    const colWetSand = new THREE.Color('#bd8f4e');
+    const colShallowReef = new THREE.Color('#5ec4c2');
+    const colDeepReef = new THREE.Color('#1f7d94');
+    const tmpBeachCol = new THREE.Color();
+
+    for (let ia = 0; ia <= southBeachAngSegs; ia++) {
+      const uFrac = ia / southBeachAngSegs;
+      const ang = THREE.MathUtils.lerp(SOUTH_BEACH_ANG_MIN, SOUTH_BEACH_ANG_MAX, uFrac);
+      const cosA = Math.cos(ang);
+      const sinA = Math.sin(ang);
+      const rGrass = getSouthHarborGrassEdgeRadius(ang);
+      const rStart = rGrass - 2.6;
+      const rShore = getSouthHarborShoreRadius(ang);
+      const rEnd = rShore + 9.5;
+
+      for (let ir = 0; ir <= southBeachRadSegs; ir++) {
+        const vFrac = ir / southBeachRadSegs;
+        const rad = THREE.MathUtils.lerp(rStart, rEnd, vFrac);
+        const vx = cosA * rad;
+        const vz = sinA * rad;
+        const vy = getSouthHarborBeachElevation(vx, vz);
+
+        southBeachVerts.push(vx, vy, vz);
+        southBeachUvs.push(vx / 140 + 0.5, vz / 140 + 0.5);
+
+        // Natural coastal color progression: Meadow Grass -> Cream Dune -> Golden Sand -> Wet Tidal Gold -> Turquoise Reef
+        if (rad <= rGrass) {
+          const gt = THREE.MathUtils.smoothstep(rad, rStart, rGrass);
+          tmpBeachCol.copy(colGrassBlend).lerp(colCreamSand, gt);
+        } else if (rad <= rGrass + (rShore - rGrass) * 0.45) {
+          const st = (rad - rGrass) / Math.max(0.5, (rShore - rGrass) * 0.45);
+          tmpBeachCol.copy(colCreamSand).lerp(colGoldSand, st);
+        } else if (rad <= rShore - 2.2) {
+          const ft = (rad - (rGrass + (rShore - rGrass) * 0.45)) / Math.max(0.5, (rShore - rGrass) * 0.55 - 2.2);
+          tmpBeachCol.copy(colGoldSand).lerp(colWarmForeshore, THREE.MathUtils.clamp(ft, 0, 1));
+        } else if (rad <= rShore + 0.6) {
+          const wt = THREE.MathUtils.smoothstep(rad, rShore - 2.2, rShore + 0.6);
+          tmpBeachCol.copy(colWarmForeshore).lerp(colWetSand, wt);
+        } else if (rad <= rShore + 4.5) {
+          const rt = THREE.MathUtils.smoothstep(rad, rShore + 0.6, rShore + 4.5);
+          tmpBeachCol.copy(colWetSand).lerp(colShallowReef, rt);
+        } else {
+          const dt = THREE.MathUtils.smoothstep(rad, rShore + 4.5, rEnd);
+          tmpBeachCol.copy(colShallowReef).lerp(colDeepReef, dt);
+        }
+        southBeachColors.push(tmpBeachCol.r, tmpBeachCol.g, tmpBeachCol.b);
+      }
+    }
+
+    for (let ia = 0; ia < southBeachAngSegs; ia++) {
+      for (let ir = 0; ir < southBeachRadSegs; ir++) {
+        const a = ia * (southBeachRadSegs + 1) + ir;
+        const b = (ia + 1) * (southBeachRadSegs + 1) + ir;
+        const c = (ia + 1) * (southBeachRadSegs + 1) + (ir + 1);
+        const d = ia * (southBeachRadSegs + 1) + (ir + 1);
+        southBeachIndices.push(a, d, b);
+        southBeachIndices.push(b, d, c);
+      }
+    }
+
+    const southHarborBeachGeo = new THREE.BufferGeometry();
+    southHarborBeachGeo.setAttribute('position', new THREE.Float32BufferAttribute(southBeachVerts, 3));
+    southHarborBeachGeo.setAttribute('uv', new THREE.Float32BufferAttribute(southBeachUvs, 2));
+    southHarborBeachGeo.setAttribute('color', new THREE.Float32BufferAttribute(southBeachColors, 3));
+    southHarborBeachGeo.setIndex(southBeachIndices);
+    southHarborBeachGeo.computeVertexNormals();
+
+    const southHarborBeachMat = new THREE.MeshStandardMaterial({
+      map: sandTex,
+      color: '#ffffff',
+      vertexColors: true,
+      roughness: 0.85,
+      metalness: 0.02,
+    });
+    const southHarborBeachMesh = new THREE.Mesh(southHarborBeachGeo, southHarborBeachMat);
+    southHarborBeachMesh.receiveShadow = true;
+    southHarborBeachMesh.userData = { type: 'ground' };
+    worldGroup.add(southHarborBeachMesh);
+
+    // Shallow Turquoise-to-Deep-Blue Animated Coastal Water Shelf over South Harbor Beach
+    const shWaterAngSegs = 80;
+    const shWaterRadSegs = 26;
+    const shWaterVerts: number[] = [];
+    const shWaterUvs: number[] = [];
+    const shWaterColors: number[] = [];
+    const shWaterIndices: number[] = [];
+    const shWaterMeta: { baseY: number; rad: number; ang: number; waveAmp: number }[] = [];
+
+    const colTurquoiseShore = new THREE.Color('#67e8f9');
+    const colLagoonCyan = new THREE.Color('#22d3ee');
+    const colMidAzure = new THREE.Color('#0ea5e9');
+    const colDeepOcean = new THREE.Color('#0369a1');
+    const tmpShWaterCol = new THREE.Color();
+
+    for (let ia = 0; ia <= shWaterAngSegs; ia++) {
+      const uFrac = ia / shWaterAngSegs;
+      const ang = THREE.MathUtils.lerp(SOUTH_BEACH_ANG_MIN - 0.1, SOUTH_BEACH_ANG_MAX + 0.1, uFrac);
+      const cosA = Math.cos(ang);
+      const sinA = Math.sin(ang);
+      const rShore = getSouthHarborShoreRadius(
+        THREE.MathUtils.clamp(ang, SOUTH_BEACH_ANG_MIN, SOUTH_BEACH_ANG_MAX)
+      );
+      const rWaterStart = rShore - 2.2;
+      const rWaterEnd = 160.0;
+      const angEdgeTaper =
+        THREE.MathUtils.smoothstep(ang, SOUTH_BEACH_ANG_MIN - 0.1, SOUTH_BEACH_ANG_MIN + 0.16) *
+        (1 - THREE.MathUtils.smoothstep(ang, SOUTH_BEACH_ANG_MAX - 0.16, SOUTH_BEACH_ANG_MAX + 0.1));
+
+      for (let ir = 0; ir <= shWaterRadSegs; ir++) {
+        const vFrac = ir / shWaterRadSegs;
+        const rad = THREE.MathUtils.lerp(rWaterStart, rWaterEnd, Math.pow(vFrac, 1.35));
+        const wx = cosA * rad;
+        const wz = sinA * rad;
+        const depthFromShore = rad - rShore;
+        const outerTaper = 1 - THREE.MathUtils.smoothstep(rad, 142, 160);
+        const edgeDip = (1 - angEdgeTaper * outerTaper) * 0.035;
+        const baseY = -0.835 - edgeDip;
+
+        shWaterVerts.push(wx, baseY, wz);
+        shWaterUvs.push(wx / 72 + 0.5, wz / 72 + 0.5);
+
+        const waveAmp =
+          THREE.MathUtils.smoothstep(depthFromShore, -0.5, 5.5) * angEdgeTaper * outerTaper;
+        shWaterMeta.push({ baseY, rad, ang, waveAmp });
+
+        if (depthFromShore <= 6.5) {
+          const t1 = THREE.MathUtils.clamp((depthFromShore + 1.5) / 8.0, 0, 1);
+          tmpShWaterCol.copy(colTurquoiseShore).lerp(colLagoonCyan, t1);
+        } else if (depthFromShore <= 24) {
+          const t2 = (depthFromShore - 6.5) / 17.5;
+          tmpShWaterCol.copy(colLagoonCyan).lerp(colMidAzure, t2);
+        } else {
+          const t3 = THREE.MathUtils.clamp((depthFromShore - 24) / 56, 0, 1);
+          tmpShWaterCol.copy(colMidAzure).lerp(colDeepOcean, t3);
+        }
+        shWaterColors.push(tmpShWaterCol.r, tmpShWaterCol.g, tmpShWaterCol.b);
+      }
+    }
+
+    for (let ia = 0; ia < shWaterAngSegs; ia++) {
+      for (let ir = 0; ir < shWaterRadSegs; ir++) {
+        const a = ia * (shWaterRadSegs + 1) + ir;
+        const b = (ia + 1) * (shWaterRadSegs + 1) + ir;
+        const c = (ia + 1) * (shWaterRadSegs + 1) + (ir + 1);
+        const d = ia * (shWaterRadSegs + 1) + (ir + 1);
+        shWaterIndices.push(a, d, b);
+        shWaterIndices.push(b, d, c);
+      }
+    }
+
+    const southHarborWaterGeo = new THREE.BufferGeometry();
+    southHarborWaterGeo.setAttribute('position', new THREE.Float32BufferAttribute(shWaterVerts, 3));
+    southHarborWaterGeo.setAttribute('uv', new THREE.Float32BufferAttribute(shWaterUvs, 2));
+    southHarborWaterGeo.setAttribute('color', new THREE.Float32BufferAttribute(shWaterColors, 3));
+    southHarborWaterGeo.setIndex(shWaterIndices);
+    southHarborWaterGeo.computeVertexNormals();
+
+    const southHarborWaterPosAttr = southHarborWaterGeo.getAttribute('position') as THREE.BufferAttribute;
+    const southHarborWaterPosArr = southHarborWaterPosAttr.array as Float32Array;
+
+    const southHarborWaterMat = new THREE.MeshStandardMaterial({
+      color: '#ffffff',
+      vertexColors: true,
+      map: waterNormalTex,
+      emissive: '#06b6d4',
+      emissiveIntensity: 0.14,
+      roughness: 0.08,
+      metalness: 0.28,
+      envMapIntensity: 1.6,
+      transparent: true,
+      opacity: 0.80,
+      polygonOffset: true,
+      polygonOffsetFactor: -1,
+    });
+    const southHarborWaterMesh = new THREE.Mesh(southHarborWaterGeo, southHarborWaterMat);
+    southHarborWaterMesh.receiveShadow = true;
+    worldGroup.add(southHarborWaterMesh);
+
+    // Procedural Lacy White Sea-Foam CanvasTexture + 3 Animated Surf Swash Ribbons along the Cove
+    const createSeaFoamLaceTexture = (): THREE.CanvasTexture => {
+      const c = document.createElement('canvas');
+      c.width = 512;
+      c.height = 128;
+      const g = c.getContext('2d')!;
+      g.clearRect(0, 0, 512, 128);
+
+      // Soft surf gradient fading cleanly at both shoreward (top) and seaward (bottom) edges
+      const grad = g.createLinearGradient(0, 0, 0, 128);
+      grad.addColorStop(0.0, 'rgba(255, 255, 255, 0.0)');
+      grad.addColorStop(0.18, 'rgba(255, 255, 255, 0.92)');
+      grad.addColorStop(0.36, 'rgba(240, 249, 255, 0.65)');
+      grad.addColorStop(0.68, 'rgba(224, 242, 254, 0.24)');
+      grad.addColorStop(1.0, 'rgba(224, 242, 254, 0.0)');
+      g.fillStyle = grad;
+      g.fillRect(0, 0, 512, 128);
+
+      // Organic lacy foam bubbles & bright surf edge scallops
+      for (let i = 0; i < 420; i++) {
+        const bx = ((i * 73) % 512) + Math.sin(i * 1.7) * 6;
+        const by = 18 + ((i * 29) % 72);
+        const br = 2 + (i % 5) * 1.6;
+        g.fillStyle = i % 3 === 0 ? 'rgba(255, 255, 255, 0.72)' : 'rgba(186, 230, 253, 0.34)';
+        g.beginPath();
+        g.arc(bx, by, br, 0, Math.PI * 2);
+        g.fill();
+      }
+      const tex = new THREE.CanvasTexture(c);
+      tex.wrapS = THREE.RepeatWrapping;
+      tex.wrapT = THREE.ClampToEdgeWrapping;
+      tex.repeat.set(9, 1);
+      tex.anisotropy = 4;
+      tex.colorSpace = THREE.SRGBColorSpace;
+      return tex;
+    };
+    const seaFoamLaceTex = createSeaFoamLaceTexture();
+
+    const FOAM_ANG_SEGS = 76;
+    interface CoastalFoamRibbon {
+      geo: THREE.BufferGeometry;
+      posAttr: THREE.BufferAttribute;
+      mat: THREE.MeshBasicMaterial;
+      phaseOffset: number;
+      baseOffset: number;
+      width: number;
+    }
+    const coastalFoamRibbons: CoastalFoamRibbon[] = [];
+    const buildCoastalFoamRibbon = (phaseOffset: number, baseOffset: number, width: number) => {
+      const verts = new Float32Array((FOAM_ANG_SEGS + 1) * 2 * 3);
+      const uvs = new Float32Array((FOAM_ANG_SEGS + 1) * 2 * 2);
+      const indices: number[] = [];
+      for (let i = 0; i <= FOAM_ANG_SEGS; i++) {
+        const u = i / FOAM_ANG_SEGS;
+        uvs[i * 4 + 0] = u;
+        uvs[i * 4 + 1] = 0;
+        uvs[i * 4 + 2] = u;
+        uvs[i * 4 + 3] = 1;
+        if (i < FOAM_ANG_SEGS) {
+          const a = i * 2;
+          const b = i * 2 + 1;
+          const c = (i + 1) * 2;
+          const d = (i + 1) * 2 + 1;
+          indices.push(a, b, c, b, d, c);
+        }
+      }
+      const geo = new THREE.BufferGeometry();
+      const posAttr = new THREE.BufferAttribute(verts, 3);
+      geo.setAttribute('position', posAttr);
+      geo.setAttribute('uv', new THREE.BufferAttribute(uvs, 2));
+      geo.setIndex(indices);
+      const mat = new THREE.MeshBasicMaterial({
+        map: seaFoamLaceTex,
+        color: '#ffffff',
+        transparent: true,
+        opacity: 0.72,
+        depthWrite: false,
+        side: THREE.DoubleSide,
+      });
+      const mesh = new THREE.Mesh(geo, mat);
+      worldGroup.add(mesh);
+      coastalFoamRibbons.push({ geo, posAttr, mat, phaseOffset, baseOffset, width });
+    };
+    buildCoastalFoamRibbon(0.0, -0.35, 2.35);
+    buildCoastalFoamRibbon(2.1, 0.9, 2.65);
+    buildCoastalFoamRibbon(4.2, 2.35, 2.45);
+
+    const updateCoastalFoamRibbons = (tElapsed: number) => {
+      for (const ribbon of coastalFoamRibbons) {
+        const phase = tElapsed * 1.15 + ribbon.phaseOffset;
+        const surge = Math.sin(phase); // -1 (seaward) -> +1 (washing up onto wet sand)
+        const swashOffset = ribbon.baseOffset - surge * 1.45;
+        // Brightest as the wave surges ashore and crests; softly fades out as it recedes
+        ribbon.mat.opacity = 0.22 + THREE.MathUtils.clamp((surge + 1) * 0.5, 0, 1) * 0.62;
+        const arr = ribbon.posAttr.array as Float32Array;
+        for (let i = 0; i <= FOAM_ANG_SEGS; i++) {
+          const frac = i / FOAM_ANG_SEGS;
+          const ang = THREE.MathUtils.lerp(SOUTH_BEACH_ANG_MIN + 0.06, SOUTH_BEACH_ANG_MAX - 0.06, frac);
+          const cosA = Math.cos(ang);
+          const sinA = Math.sin(ang);
+          const rShore = getSouthHarborShoreRadius(ang);
+          const ripple = Math.sin(ang * 14.0 + tElapsed * 0.9 + ribbon.phaseOffset) * 0.35;
+          const rInner = rShore + swashOffset - ribbon.width * 0.45 + ripple;
+          const rOuter = rInner + ribbon.width;
+
+          const ix = cosA * rInner;
+          const iz = sinA * rInner;
+          const iy = Math.max(-0.825, getSouthHarborBeachElevation(ix, iz) + 0.036);
+
+          const ox = cosA * rOuter;
+          const oz = sinA * rOuter;
+          const oy = Math.max(-0.828, getSouthHarborBeachElevation(ox, oz) + 0.022);
+
+          const baseIdx = i * 6;
+          arr[baseIdx + 0] = ix;
+          arr[baseIdx + 1] = iy;
+          arr[baseIdx + 2] = iz;
+          arr[baseIdx + 3] = ox;
+          arr[baseIdx + 4] = oy;
+          arr[baseIdx + 5] = oz;
+        }
+        ribbon.posAttr.needsUpdate = true;
+      }
+    };
+    updateCoastalFoamRibbons(0);
+
+    // Natural Coastal Boulders & Sea Rocks along the Island Shoreline (keep central South Harbor sandy beach clear!)
     for (let i = 0; i < 42; i++) {
       const angle = (i / 42) * Math.PI * 2 + (i % 3) * 0.06;
-      // Leave South Harbor Pier channel (angle ~ PI/2) and East Suspension Bridge Gateway (angle ~ 0) clear
+      // Leave South Harbor Beach sandy cove (0.94..2.64), Lighthouse Point (0.76..0.88), Pier & East Bridge clear
       if (
+        (angle > 0.94 && angle < 2.64) ||
+        Math.abs(angle - 0.808) < 0.09 ||
         Math.abs(angle - Math.PI / 2) < 0.14 ||
         angle < 0.18 ||
         angle > Math.PI * 2 - 0.18
@@ -1351,11 +1860,10 @@ export const CityViewport3D: React.FC<CityViewport3DProps> = ({
     });
     const distantIslands: [number, number, number, number][] = [
       [-175, -145, 38, 22],
-      [185, -130, 44, 26],
       [-190, 115, 34, 18],
       [165, 155, 42, 24],
-      [-88, -210, 36, 24], // Reshaped and relocated away from highway to ensure completely clear road to Hidden Ninja Village!
-      [95, -185, 46, 28],
+      [-128, -225, 28, 14], // Far west sea away from Shinobi Hwy & Meadow
+      [296, -175, 32, 15],  // Far east sea clear of Sunlit Bay Island & Skybridge
       [95, 175, 40, 22],
     ];
     distantIslands.forEach(([ix, iz, ir, ih]) => {
@@ -1380,8 +1888,25 @@ export const CityViewport3D: React.FC<CityViewport3DProps> = ({
       worldGroup.add(isleGroup);
     });
 
-    // 4D. Expansive Lush Meadow Grass Island Terrain (Radius 65m — Vibrant, Sunlit & Realistic!)
+    // 4D. Expansive Lush Meadow Grass Island Terrain (Radius 65m, sculpted gently inward for South Harbor Beach cove!)
     const groundGeo = new THREE.CylinderGeometry(64.8, 65.2, 0.52, 72);
+    {
+      const pos = groundGeo.getAttribute('position') as THREE.BufferAttribute;
+      for (let i = 0; i < pos.count; i++) {
+        const vx = pos.getX(i);
+        const vy = pos.getY(i);
+        const vz = pos.getZ(i);
+        const vr = Math.hypot(vx, vz);
+        if (vr < 48) continue;
+        const ang = Math.atan2(vz, vx);
+        const targetR = getSouthHarborGrassEdgeRadius(ang) + (vy < 0 ? 0.35 : 0);
+        if (targetR < vr) {
+          pos.setX(i, (vx / vr) * targetR);
+          pos.setZ(i, (vz / vr) * targetR);
+        }
+      }
+      groundGeo.computeVertexNormals();
+    }
     const groundMat = new THREE.MeshStandardMaterial({
       map: grassTex,
       color: '#ffffff',
@@ -1389,17 +1914,17 @@ export const CityViewport3D: React.FC<CityViewport3DProps> = ({
       metalness: 0.0,
     });
     const groundMesh = new THREE.Mesh(groundGeo, groundMat);
-    groundMesh.position.set(0, -0.24, 0); // Top surface at y = +0.02, cleanly above cliffMesh (-0.08) and beachSlope (-0.06)
+    groundMesh.position.set(0, -0.24, 0); // Top surface at y = +0.02, cleanly above cliffMesh and recessed into beach berm
     groundMesh.receiveShadow = true;
     groundMesh.userData = { type: 'ground' };
     worldGroup.add(groundMesh);
 
-    // Scenic Rolling Green Meadow Knolls & Wildflower Garden Beds across the Island
+    // Scenic Rolling Green Meadow Knolls & Wildflower Garden Beds across the Island (tucked inland of South Harbor Beach)
     const knollCoords: [number, number, number, number][] = [
       [-46, -34, 11.5, 0.65],
       [46, -34, 11.0, 0.6],
-      [-46, 34, 10.5, 0.58],
-      [44, 34, 10.0, 0.55],
+      [-42, 30, 7.6, 0.52],
+      [41, 30, 7.4, 0.50],
       [-24, -48, 9.5, 0.52],
       [24, -48, 9.5, 0.52],
     ];
@@ -1468,6 +1993,58 @@ export const CityViewport3D: React.FC<CityViewport3DProps> = ({
     pierDeck.userData = { type: 'ground' };
     pierGroup.add(pierDeck);
 
+    // Smooth Timber Promenade-to-Pier Transition Ramp & Flanking Beach Access Boardwalk Stairs
+    const pierEntryRamp = new THREE.Mesh(new THREE.BoxGeometry(5.2, 0.16, 1.35), pierDeckMat);
+    pierEntryRamp.position.set(0, 0.1, 55.65);
+    pierEntryRamp.rotation.x = -0.11;
+    pierEntryRamp.receiveShadow = true;
+    pierEntryRamp.userData = { type: 'ground' };
+    pierGroup.add(pierEntryRamp);
+
+    for (const side of [-1, 1]) {
+      const stairX = side * 3.55;
+      for (let step = 0; step < 3; step++) {
+        const tread = new THREE.Mesh(new THREE.BoxGeometry(1.75, 0.09, 0.72), pierDeckMat);
+        tread.position.set(stairX, 0.08 - step * 0.025, 55.2 + step * 0.78);
+        tread.castShadow = true;
+        tread.receiveShadow = true;
+        tread.userData = { type: 'ground' };
+        pierGroup.add(tread);
+      }
+      // Warm timber boardwalk threshold bollards
+      const post = new THREE.Mesh(
+        new THREE.CylinderGeometry(0.11, 0.13, 0.82, 10),
+        new THREE.MeshStandardMaterial({ color: '#78350f', roughness: 0.78 })
+      );
+      post.position.set(side * 2.55, 0.42, 55.9);
+      post.castShadow = true;
+      pierGroup.add(post);
+    }
+
+    // Coastal Stepping-Stone Walk connecting Coastal Trail (23, 42) smoothly toward Lighthouse Viewing Terrace
+    const coastalStoneMat = new THREE.MeshStandardMaterial({
+      map: plazaTex,
+      color: '#f1e7d2',
+      roughness: 0.82,
+    });
+    const lighthousePathPoints: [number, number][] = [
+      [24.4, 42.6],
+      [27.2, 44.3],
+      [30.1, 45.8],
+      [33.1, 46.9],
+      [36.0, 47.7],
+      [38.9, 47.9],
+    ];
+    for (const [sx, sz] of lighthousePathPoints) {
+      const sy = getSouthHarborBeachElevation(sx, sz);
+      const stone = new THREE.Mesh(new THREE.CylinderGeometry(0.95, 1.05, 0.08, 12), coastalStoneMat);
+      stone.position.set(sx, sy + 0.025, sz);
+      stone.scale.set(1.3, 1, 0.95);
+      stone.receiveShadow = true;
+      stone.userData = { type: 'ground' };
+      worldGroup.add(stone);
+    }
+
     // Wooden Pier Support Pilings & Mooring Bollards in the Sea
     const pilingMat = new THREE.MeshStandardMaterial({ color: '#451a03', roughness: 0.88 });
     for (let pz = 58; pz <= 79; pz += 4.2) {
@@ -1521,6 +2098,7 @@ export const CityViewport3D: React.FC<CityViewport3DProps> = ({
     const pickableObjects: THREE.Object3D[] = [
       groundMesh,
       beachSlope,
+      southHarborBeachMesh,
       pierDeck,
     ];
 
@@ -4573,10 +5151,10 @@ export const CityViewport3D: React.FC<CityViewport3DProps> = ({
       return tx;
     };
 
-    // 1. Visions City Welcome Monument (at x = 0, z = 16, facing south)
+    // 1. Fonima Welcome Monument (at x = 0, z = 16, facing south)
     const visionsBannerGroup = new THREE.Group();
     visionsBannerGroup.position.set(0, 0, 16);
-    const vMat = new THREE.MeshBasicMaterial({ map: createBannerTex('WELCOME TO VISIONS CITY', 'A creative living world of innovation, arts & bright ideas', '#FFF3E2', '#B93829', '#1E293B') });
+    const vMat = new THREE.MeshBasicMaterial({ map: createBannerTex('WELCOME TO FONIMA', 'A creative living world of innovation, arts & bright ideas', '#FFF3E2', '#B93829', '#1E293B') });
     const vBoard = new THREE.Mesh(new THREE.BoxGeometry(10.5, 3.2, 0.3), vMat);
     vBoard.position.y = 6.8; vBoard.castShadow = true;
     visionsBannerGroup.add(vBoard);
@@ -4587,10 +5165,10 @@ export const CityViewport3D: React.FC<CityViewport3DProps> = ({
     }
     bridgeAndSecondCityGroup.add(visionsBannerGroup);
 
-    // 2. Konoha Welcome Monument (at x = 0, z = -135, facing south)
+    // 2. Hidden Leaf Village Welcome Monument (at x = 0, z = -135, facing south)
     const konohaBannerGroup = new THREE.Group();
     konohaBannerGroup.position.set(0, 0, -135);
-    const kMat = new THREE.MeshBasicMaterial({ map: createBannerTex('WELCOME TO KONOHA', 'Peaceful shinobi village of brave heroes, sacred Hokage faces & cherry blossoms', '#14532d', '#fbbf24', '#fef3c7') });
+    const kMat = new THREE.MeshBasicMaterial({ map: createBannerTex('WELCOME TO HIDDEN LEAF VILLAGE', 'Peaceful shinobi village of brave heroes, sacred Hokage faces & cherry blossoms', '#14532d', '#fbbf24', '#fef3c7') });
     const kBoard = new THREE.Mesh(new THREE.BoxGeometry(10.5, 3.2, 0.3), kMat);
     kBoard.position.y = 6.8; kBoard.castShadow = true;
     konohaBannerGroup.add(kBoard);
@@ -4601,96 +5179,387 @@ export const CityViewport3D: React.FC<CityViewport3DProps> = ({
     }
     bridgeAndSecondCityGroup.add(konohaBannerGroup);
 
-    // --- DIRECT J-TECH TO KONOHA EXPRESS SKYBRIDGE ---
+    // --- DIRECT J-TECH TO KONOHA EXPRESS SKYBRIDGE (Spine-driven, continuous 2-lane curved entrance & S-ramp) ---
     const jTechKonohaBridgeGroup = new THREE.Group();
-    const startX = 198, startZ = -15;
-    const endX = 0, endZ = -720;
-    const directLen = Math.hypot(endX - startX, endZ - startZ);
-    const directAngle = Math.atan2(endZ - startZ, endX - startX);
-
     const bridgeDeckMat = new THREE.MeshStandardMaterial({ color: '#1e293b', roughness: 0.35, metalness: 0.65 });
     const directRoadMat = new THREE.MeshStandardMaterial({ color: '#293241', roughness: 0.55, metalness: 0.1 });
     const yellowStripeMat = new THREE.MeshBasicMaterial({ color: '#fbbf24' });
     const whiteLineMat = new THREE.MeshBasicMaterial({ color: '#f8fafc' });
-    const guardrailMat = new THREE.MeshStandardMaterial({ color: '#94a3b8', metalness: 0.8, roughness: 0.2 });
+    const guardrailMat = new THREE.MeshStandardMaterial({ color: '#cbd5e1', metalness: 0.78, roughness: 0.24 });
+    const guardrailPostMat = new THREE.MeshStandardMaterial({ color: '#475569', metalness: 0.7, roughness: 0.35 });
 
-    const segCount = 48;
-    for (let i = 0; i < segCount; i++) {
-      const t0 = i / segCount;
-      const t1 = (i + 1) / segCount;
-      const tMid = (t0 + t1) * 0.5;
-      const segLen = directLen / segCount;
+    const railPostMatrices: THREE.Matrix4[] = [];
+    const postDummy = new THREE.Object3D();
 
-      const px0 = startX + (endX - startX) * t0;
-      const pz0 = startZ + (endZ - startZ) * t0;
-      const px1 = startX + (endX - startX) * t1;
-      const pz1 = startZ + (endZ - startZ) * t1;
-      const pMx = (px0 + px1) * 0.5;
-      const pMz = (pz0 + pz1) * 0.5;
+    for (let i = 0; i < SKYBRIDGE_SPINE_SAMPLES.length - 1; i++) {
+      const a = SKYBRIDGE_SPINE_SAMPLES[i];
+      const b = SKYBRIDGE_SPINE_SAMPLES[i + 1];
+      const dx = b.x - a.x;
+      const dz = b.z - a.z;
+      const horizLen = Math.hypot(dx, dz);
+      if (horizLen < 0.01) continue;
+      const dy = b.y - a.y;
+      const segLen3D = Math.hypot(horizLen, dy);
+      const segAngle = Math.atan2(dz, dx);
+      const slopePitch = Math.atan2(dy, horizLen);
 
-      const archHM = Math.max(0, 4 * tMid * (1 - tMid)) * 1.18 + 0.22;
+      const mx = (a.x + b.x) * 0.5;
+      const mz = (a.z + b.z) * 0.5;
+      const my = (a.y + b.y) * 0.5;
 
-      const deckMesh = new THREE.Mesh(new THREE.BoxGeometry(segLen + 0.1, 0.45, 11.0), bridgeDeckMat);
-      deckMesh.position.set(pMx, archHM, pMz);
-      deckMesh.rotation.y = -directAngle;
-      deckMesh.castShadow = true; deckMesh.receiveShadow = true;
-      jTechKonohaBridgeGroup.add(deckMesh);
+      const segGroup = new THREE.Group();
+      segGroup.position.set(mx, my, mz);
+      segGroup.rotation.order = 'YXZ';
+      segGroup.rotation.y = -segAngle;
+      segGroup.rotation.z = slopePitch;
 
-      const roadMesh = new THREE.Mesh(new THREE.BoxGeometry(segLen + 0.05, 0.1, 9.6), directRoadMat);
-      roadMesh.position.set(pMx, archHM + 0.27, pMz);
-      roadMesh.rotation.y = -directAngle;
+      const roadMesh = new THREE.Mesh(
+        new THREE.BoxGeometry(segLen3D + 0.16, 0.12, 9.6),
+        directRoadMat
+      );
+      roadMesh.position.y = -0.06;
       roadMesh.receiveShadow = true;
-      jTechKonohaBridgeGroup.add(roadMesh);
+      roadMesh.userData = { type: 'ground' };
+      segGroup.add(roadMesh);
+      pickableObjects.push(roadMesh);
 
-      const centerStripe = new THREE.Mesh(new THREE.BoxGeometry(segLen, 0.015, 0.25), yellowStripeMat);
-      centerStripe.position.set(pMx, archHM + 0.33, pMz);
-      centerStripe.rotation.y = -directAngle;
-      jTechKonohaBridgeGroup.add(centerStripe);
+      const deckMesh = new THREE.Mesh(
+        new THREE.BoxGeometry(segLen3D + 0.18, 0.52, 11.2),
+        bridgeDeckMat
+      );
+      deckMesh.position.y = -0.38;
+      deckMesh.castShadow = true;
+      deckMesh.receiveShadow = true;
+      segGroup.add(deckMesh);
 
-      const edgeLine1 = new THREE.Mesh(new THREE.BoxGeometry(segLen, 0.015, 0.18), whiteLineMat);
-      edgeLine1.position.set(pMx, archHM + 0.33, pMz - 3.2);
-      edgeLine1.rotation.y = -directAngle;
-      jTechKonohaBridgeGroup.add(edgeLine1);
+      // Dual yellow center divider lines + crisp white shoulder stripes
+      for (const zOff of [-0.22, 0.22]) {
+        const centerStripe = new THREE.Mesh(
+          new THREE.BoxGeometry(segLen3D + 0.08, 0.02, 0.14),
+          yellowStripeMat
+        );
+        centerStripe.position.set(0, 0.012, zOff);
+        segGroup.add(centerStripe);
+      }
+      for (const zOff of [-3.85, 3.85]) {
+        const edgeLine = new THREE.Mesh(
+          new THREE.BoxGeometry(segLen3D + 0.08, 0.02, 0.18),
+          whiteLineMat
+        );
+        edgeLine.position.set(0, 0.012, zOff);
+        segGroup.add(edgeLine);
+      }
 
-      const edgeLine2 = new THREE.Mesh(new THREE.BoxGeometry(segLen, 0.015, 0.18), whiteLineMat);
-      edgeLine2.position.set(pMx, archHM + 0.33, pMz + 3.2);
-      edgeLine2.rotation.y = -directAngle;
-      jTechKonohaBridgeGroup.add(edgeLine2);
+      // Strong double-beam metal guardrails + curbs along BOTH perpendicular edges
+      for (const side of [-1, 1]) {
+        const zEdge = side * 5.22;
+        const curb = new THREE.Mesh(
+          new THREE.BoxGeometry(segLen3D + 0.1, 0.22, 0.36),
+          bridgeConcreteMat
+        );
+        curb.position.set(0, 0.11, zEdge);
+        segGroup.add(curb);
 
-      const rail1 = new THREE.Mesh(new THREE.BoxGeometry(segLen, 0.85, 0.35), guardrailMat);
-      rail1.position.set(pMx, archHM + 0.7, pMz - 5.3);
-      rail1.rotation.y = -directAngle;
-      rail1.castShadow = true;
-      jTechKonohaBridgeGroup.add(rail1);
+        const topRail = new THREE.Mesh(
+          new THREE.BoxGeometry(segLen3D + 0.1, 0.22, 0.22),
+          guardrailMat
+        );
+        topRail.position.set(0, 0.72, zEdge);
+        topRail.castShadow = true;
+        segGroup.add(topRail);
 
-      const rail2 = new THREE.Mesh(new THREE.BoxGeometry(segLen, 0.85, 0.35), guardrailMat);
-      rail2.position.set(pMx, archHM + 0.7, pMz + 5.3);
-      rail2.rotation.y = -directAngle;
-      rail2.castShadow = true;
-      jTechKonohaBridgeGroup.add(rail2);
+        const midRail = new THREE.Mesh(
+          new THREE.BoxGeometry(segLen3D + 0.1, 0.14, 0.16),
+          guardrailMat
+        );
+        midRail.position.set(0, 0.40, zEdge);
+        segGroup.add(midRail);
+      }
 
-      if (i % 4 === 0) {
-        const pierHeight = Math.max(3.0, archHM + 4.0);
-        const pier = new THREE.Mesh(new THREE.BoxGeometry(3.8, pierHeight, 3.8), bridgeConcreteMat);
-        pier.position.set(pMx, archHM * 0.5 - pierHeight * 0.5, pMz);
-        pier.castShadow = true; pier.receiveShadow = true;
-        jTechKonohaBridgeGroup.add(pier);
+      jTechKonohaBridgeGroup.add(segGroup);
+
+      // Collect instanced guardrail post transforms (both perpendicular edges)
+      const latX = -Math.sin(segAngle);
+      const latZ = Math.cos(segAngle);
+      for (const side of [-1, 1]) {
+        postDummy.position.set(mx + latX * side * 5.22, my + 0.42, mz + latZ * side * 5.22);
+        postDummy.rotation.set(0, -segAngle, 0);
+        postDummy.updateMatrix();
+        railPostMatrices.push(postDummy.matrix.clone());
+      }
+
+      // Concrete twin-column bridge piers & crosshead beam ONLY over water/canyon away from J-Tech & Shinobi Hwy
+      const distFromJTech = Math.hypot(mx - 198, mz);
+      if (i >= 7 && i <= SKYBRIDGE_SPINE_SAMPLES.length - 8 && i % 4 === 0 && distFromJTech > 66 && mz > -702) {
+        const pierGroup = new THREE.Group();
+        pierGroup.position.set(mx, 0, mz);
+        pierGroup.rotation.y = -segAngle;
+        const capBeam = new THREE.Mesh(new THREE.BoxGeometry(2.4, 0.85, 10.6), bridgeConcreteMat);
+        capBeam.position.set(0, my - 1.0, 0);
+        capBeam.castShadow = true;
+        pierGroup.add(capBeam);
+
+        const colBottom = -3.8;
+        const colTop = my - 1.3;
+        const colH = Math.max(2.5, colTop - colBottom);
+        for (const pzOff of [-3.4, 3.4]) {
+          const col = new THREE.Mesh(new THREE.CylinderGeometry(0.95, 1.15, colH, 12), bridgeConcreteMat);
+          col.position.set(0, colBottom + colH * 0.5, pzOff);
+          col.castShadow = true;
+          col.receiveShadow = true;
+          pierGroup.add(col);
+        }
+        jTechKonohaBridgeGroup.add(pierGroup);
+      }
+
+      // Sleek Illuminated Bridge Pylon Towers at two open-water spans
+      if (i === 19 || i === 33) {
+        const pylonGroup = new THREE.Group();
+        pylonGroup.position.set(mx, my, mz);
+        pylonGroup.rotation.y = -segAngle;
+        for (const pzOff of [-5.5, 5.5]) {
+          const mast = new THREE.Mesh(new THREE.BoxGeometry(0.85, 14.0, 0.85), bridgeSteelMat);
+          mast.position.set(0, 7.0, pzOff);
+          mast.castShadow = true;
+          pylonGroup.add(mast);
+          const lantern = new THREE.Mesh(new THREE.BoxGeometry(0.95, 0.45, 0.95), cyberCyanMat);
+          lantern.position.set(0, 14.1, pzOff);
+          pylonGroup.add(lantern);
+        }
+        const archCross = new THREE.Mesh(new THREE.BoxGeometry(0.7, 0.9, 12.2), bridgeSteelMat);
+        archCross.position.set(0, 12.8, 0);
+        pylonGroup.add(archCross);
+        jTechKonohaBridgeGroup.add(pylonGroup);
       }
     }
+
+    if (railPostMatrices.length > 0) {
+      const postGeo = new THREE.BoxGeometry(0.18, 0.84, 0.18);
+      const instPosts = new THREE.InstancedMesh(postGeo, guardrailPostMat, railPostMatrices.length);
+      for (let p = 0; p < railPostMatrices.length; p++) {
+        instPosts.setMatrixAt(p, railPostMatrices[p]);
+      }
+      instPosts.instanceMatrix.needsUpdate = true;
+      jTechKonohaBridgeGroup.add(instPosts);
+    }
+
+    // --- SUNLIT BAY ISLAND, ACCESS CAUSEWAY & BUS STATION (North of J-Tech at 218, -130) ---
+    const sunlitIslandGroup = new THREE.Group();
+    sunlitIslandGroup.name = 'SunlitBayIslandAndBusStation';
+
+    // 1. Access Causeway connecting J-Tech North Interchange (198, -48) to Island Entry (198, -104)
+    const cwStep = 4.0;
+    for (let z0 = -48; z0 > -104; z0 -= cwStep) {
+      const z1 = z0 - cwStep;
+      const zMid = (z0 + z1) * 0.5;
+      const y0 = getIslandCausewaySurfaceInfo(198, z0).y;
+      const y1 = getIslandCausewaySurfaceInfo(198, z1).y;
+      const yMid = (y0 + y1) * 0.5;
+      const slopeX = Math.atan2(y1 - y0, cwStep);
+      const segLen = Math.hypot(cwStep, y1 - y0);
+
+      const cwSeg = new THREE.Group();
+      cwSeg.position.set(198, yMid, zMid);
+      cwSeg.rotation.x = slopeX;
+
+      const cwDeck = new THREE.Mesh(new THREE.BoxGeometry(8.8, 0.42, segLen + 0.1), bridgeDeckMat);
+      cwDeck.position.y = -0.32;
+      cwDeck.castShadow = true;
+      cwDeck.receiveShadow = true;
+      cwSeg.add(cwDeck);
+
+      const cwRoad = new THREE.Mesh(new THREE.BoxGeometry(7.2, 0.12, segLen + 0.12), directRoadMat);
+      cwRoad.position.y = -0.06;
+      cwRoad.receiveShadow = true;
+      cwRoad.userData = { type: 'ground' };
+      cwSeg.add(cwRoad);
+      pickableObjects.push(cwRoad);
+
+      const cwLine = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.02, segLen * 0.55), yellowStripeMat);
+      cwLine.position.y = 0.012;
+      cwSeg.add(cwLine);
+
+      for (const side of [-1, 1]) {
+        const sw = new THREE.Mesh(new THREE.BoxGeometry(0.9, 0.18, segLen + 0.1), sidewalkMat);
+        sw.position.set(side * 4.05, 0.02, 0);
+        sw.receiveShadow = true;
+        cwSeg.add(sw);
+
+        const rail = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.62, segLen + 0.08), guardrailMat);
+        rail.position.set(side * 4.42, 0.36, 0);
+        cwSeg.add(rail);
+      }
+      sunlitIslandGroup.add(cwSeg);
+    }
+
+    for (const pz of [-68, -80, -92]) {
+      for (const px of [195.2, 200.8]) {
+        const cPier = new THREE.Mesh(new THREE.CylinderGeometry(0.65, 0.85, 3.8, 10), bridgeConcreteMat);
+        cPier.position.set(px, -2.0, pz);
+        sunlitIslandGroup.add(cPier);
+      }
+    }
+
+    // 2. Clean Organic Coastal Sunlit Bay Island Landmass (Center: 218, -130)
+    const buildOrganicIslandGeo = (scaleMult: number, height: number, bevel = 0.06) => {
+      const shape = new THREE.Shape();
+      const segs = 64;
+      for (let i = 0; i <= segs; i++) {
+        const theta = (i / segs) * Math.PI * 2;
+        const r = getSunlitIslandRadiusAtAngle(theta) * scaleMult;
+        const sx = Math.cos(theta) * r;
+        const sy = -Math.sin(theta) * r; // rotateX(-PI/2) maps shape +Y -> -Z
+        if (i === 0) shape.moveTo(sx, sy);
+        else shape.lineTo(sx, sy);
+      }
+      const geo = new THREE.ExtrudeGeometry(shape, {
+        depth: height,
+        bevelEnabled: bevel > 0,
+        bevelThickness: bevel,
+        bevelSize: bevel * 1.4,
+        bevelSegments: 2,
+      });
+      geo.rotateX(-Math.PI / 2);
+      return geo;
+    };
+
+    const islandRoot = new THREE.Group();
+    islandRoot.position.set(SUNLIT_ISLAND_CENTER.x, 0, SUNLIT_ISLAND_CENTER.z);
+
+    const islandLagoon = new THREE.Mesh(
+      buildOrganicIslandGeo(1.16, 0.5, 0),
+      new THREE.MeshStandardMaterial({
+        color: '#22d3ee',
+        map: waterNormalTex,
+        emissive: '#06b6d4',
+        emissiveIntensity: 0.18,
+        roughness: 0.22,
+        transparent: true,
+        opacity: 0.65,
+      })
+    );
+    islandLagoon.position.y = -1.25;
+    islandRoot.add(islandLagoon);
+
+    const islandBedrock = new THREE.Mesh(buildOrganicIslandGeo(1.07, 1.5, 0), bedrockMat);
+    islandBedrock.position.y = -1.75;
+    islandBedrock.receiveShadow = true;
+    islandRoot.add(islandBedrock);
+
+    const islandBeach = new THREE.Mesh(buildOrganicIslandGeo(1.035, 0.42, 0.08), beachMat);
+    islandBeach.position.y = -0.42;
+    islandBeach.receiveShadow = true;
+    islandBeach.userData = { type: 'ground' };
+    islandRoot.add(islandBeach);
+    pickableObjects.push(islandBeach);
+
+    const islandLawnMat = new THREE.MeshStandardMaterial({
+      map: grassTex,
+      color: '#ffffff',
+      roughness: 0.84,
+      metalness: 0.0,
+    });
+    const islandGrass = new THREE.Mesh(buildOrganicIslandGeo(0.98, 0.36, 0.06), islandLawnMat);
+    islandGrass.position.y = -0.34;
+    islandGrass.receiveShadow = true;
+    islandGrass.userData = { type: 'ground' };
+    islandRoot.add(islandGrass);
+    pickableObjects.push(islandGrass);
+
+    // Subtle shoreline rocks strictly on the outer beach perimeter (leaving center/north open & clear)
+    for (const [rAng, rScale] of [
+      [0.35, 1.25],
+      [1.25, 1.05],
+      [2.15, 1.15],
+      [3.15, 1.1],
+      [4.55, 1.2],
+      [5.55, 0.95],
+    ] as [number, number][]) {
+      const rShore = getSunlitIslandRadiusAtAngle(rAng) * 0.99;
+      const shoreRock = new THREE.Mesh(new THREE.DodecahedronGeometry(rScale, 1), bedrockMat);
+      shoreRock.scale.set(1.25, 0.62, 1.1);
+      shoreRock.position.set(Math.cos(rAng) * rShore, 0.08, Math.sin(rAng) * rShore);
+      shoreRock.rotation.y = rAng;
+      shoreRock.castShadow = true;
+      shoreRock.receiveShadow = true;
+      islandRoot.add(shoreRock);
+    }
+
+    sunlitIslandGroup.add(islandRoot);
+
+    // 3. Functional Bus Station Access Road, Turnaround Loop & Passenger Platform
+    const addIslandRoadSeg = (x0: number, z0: number, x1: number, z1: number, width = 6.2) => {
+      const dx = x1 - x0;
+      const dz = z1 - z0;
+      const len = Math.hypot(dx, dz);
+      const ang = Math.atan2(dz, dx);
+      const seg = new THREE.Mesh(new THREE.BoxGeometry(len + 1.4, 0.1, width), roadMat);
+      seg.position.set((x0 + x1) * 0.5, 0.045, (z0 + z1) * 0.5);
+      seg.rotation.y = -ang;
+      seg.receiveShadow = true;
+      seg.userData = { type: 'ground' };
+      sunlitIslandGroup.add(seg);
+      pickableObjects.push(seg);
+
+      const stripe = new THREE.Mesh(new THREE.BoxGeometry(len * 0.85, 0.015, 0.16), yellowStripeMat);
+      stripe.position.set((x0 + x1) * 0.5, 0.1, (z0 + z1) * 0.5);
+      stripe.rotation.y = -ang;
+      sunlitIslandGroup.add(stripe);
+    };
+
+    // Entry leg (198,-104)->(198,-124), Station bay (198,-124)->(228,-124), Loop return (228,-118)->(224,-110)->(198,-110)
+    addIslandRoadSeg(198, -104, 198, -124, 6.2);
+    addIslandRoadSeg(198, -124, 226, -124, 6.4);
+    addIslandRoadSeg(226, -124, 229, -116, 6.0);
+    addIslandRoadSeg(229, -116, 224, -110, 6.0);
+    addIslandRoadSeg(224, -110, 198, -110, 6.0);
+
+    // Passenger Boarding Terrace (North side of stopping bay at x = 207..225, z = -127.2..-133.4)
+    const stationTerrace = new THREE.Mesh(new THREE.BoxGeometry(19.0, 0.14, 6.4), plazaMat);
+    stationTerrace.position.set(216, 0.07, -130.4);
+    stationTerrace.receiveShadow = true;
+    stationTerrace.userData = { type: 'ground' };
+    sunlitIslandGroup.add(stationTerrace);
+    pickableObjects.push(stationTerrace);
+
+    const tactileSafetyCurb = new THREE.Mesh(new THREE.BoxGeometry(18.6, 0.04, 0.36), yellowStripeMat);
+    tactileSafetyCurb.position.set(216, 0.145, -127.38);
+    sunlitIslandGroup.add(tactileSafetyCurb);
+
+    // Banana Island Bus Station Wayfinding Signboard on the north edge of the boarding terrace
+    const islandSignMat = new THREE.MeshBasicMaterial({
+      map: createBannerTex(
+        'BANANA ISLAND BUS STATION',
+        'Coastal Terminal & Open Lawn · Future Beach Destination ↑',
+        '#0f172a',
+        '#facc15',
+        '#f8fafc'
+      ),
+    });
+    const islandSignBoard = new THREE.Mesh(new THREE.BoxGeometry(5.6, 1.4, 0.2), islandSignMat);
+    islandSignBoard.position.set(222.2, 2.5, -132.4);
+    sunlitIslandGroup.add(islandSignBoard);
+    for (const spx of [220.2, 224.2]) {
+      const signPost = new THREE.Mesh(new THREE.CylinderGeometry(0.1, 0.12, 2.5, 8), guardrailPostMat);
+      signPost.position.set(spx, 1.25, -132.4);
+      sunlitIslandGroup.add(signPost);
+    }
+
+    bridgeAndSecondCityGroup.add(sunlitIslandGroup);
     bridgeAndSecondCityGroup.add(jTechKonohaBridgeGroup);
 
-    // --- PART 2: SECOND CITY — "J-TECH CITY" (🏙️ Center: x = 198, z = 0, Radius = 60m) ---
+    // --- PART 2: SECOND CITY — "VISION CITY" (🏙️ Center: x = 198, z = 0, Radius = 60m) ---
     // Uninhabited Explorer-Only Futuristic City with Neon-Glass Skyscrapers, Bio-Dome & Anti-Gravity Plaza!
     const secondCityX = 198;
     const secondCityGroup = new THREE.Group();
     secondCityGroup.position.set(secondCityX, 0, 0);
     bridgeAndSecondCityGroup.add(secondCityGroup);
 
-    // 3. J-Tech City Welcome Monument (inside secondCityGroup at x = -32, z = 0, facing west)
+    // 3. Vision City Welcome Monument (inside secondCityGroup at x = -32, z = 0, facing west)
     const jtechBannerGroup = new THREE.Group();
     jtechBannerGroup.position.set(-32, 0, 0);
     jtechBannerGroup.rotation.y = Math.PI / 2;
-    const jMat = new THREE.MeshBasicMaterial({ map: createBannerTex('WELCOME TO J-TECH CITY', 'Metropolis of advanced cybernetics, autonomous hover-tech & neon skyscrapers', '#0f172a', '#38bdf8', '#f8fafc') });
+    const jMat = new THREE.MeshBasicMaterial({ map: createBannerTex('WELCOME TO VISION CITY', 'Metropolis of advanced cybernetics, autonomous hover-tech & neon skyscrapers', '#0f172a', '#38bdf8', '#f8fafc') });
     const jBoard = new THREE.Mesh(new THREE.BoxGeometry(10.5, 3.2, 0.3), jMat);
     jBoard.position.y = 6.8; jBoard.castShadow = true;
     jtechBannerGroup.add(jBoard);
@@ -4819,8 +5688,10 @@ export const CityViewport3D: React.FC<CityViewport3DProps> = ({
 
     // Main East-West Neon Horizon Avenue (connects East Bridge Landing at local x = -58 straight to East Ocean Overlook at local x = +54)
     createNeoBoulevard(-3, 0, 108, 5.2, false, cyberCyanMat);
-    // Main North-South Synthwave Boulevard
-    createNeoBoulevard(0, 0, 5.2, 96, true, cyberMagentaMat);
+    // Main North-South Synthwave Boulevard (extended smoothly north to Causeway Interchange at local z = -48..-54)
+    createNeoBoulevard(0, -3, 5.2, 102, true, cyberMagentaMat);
+    // North Coastal Connector linking Synthwave Blvd (local x = 0, z = -48) to Skybridge Approach (local x = -24, z = -48)
+    createNeoBoulevard(-12, -48, 28, 5.2, false, cyberCyanMat);
     // West & East Inner District Avenues
     createNeoBoulevard(-24, 0, 4.0, 72, true, cyberVioletMat);
     createNeoBoulevard(24, 0, 4.0, 72, true, cyberGoldMat);
@@ -5137,6 +6008,170 @@ export const CityViewport3D: React.FC<CityViewport3DProps> = ({
     eastOverlookArch.position.set(54, 0.2, 0);
     secondCityGroup.add(eastOverlookArch);
 
+    // 3B. WORLD LANDMARK & ARCHITECTURAL BUILDING SIGNAGE (Fonima, Vision City, Great Naruto Bridge, Banana Island & South Harbor Beach)
+    const signKit = createSignboardToolkit();
+
+    // South Harbor Beach Tourism Advertisement Signboards (6 varied coastal signs along approaches & boardwalk)
+    const southHarborBeachAdSpecs: {
+      x: number;
+      z: number;
+      rotY: number;
+      spec: Parameters<typeof signKit.createBeachAdvertisementSign>[0];
+    }[] = [
+      {
+        x: -5.2,
+        z: 52.0,
+        rotY: 0.25,
+        spec: {
+          variant: 'pier_sunrise',
+          format: 'large_pergola_billboard',
+          slogan: 'Your Escape by the Sea',
+          eyebrow: 'FONIMA COASTAL PARADISE',
+          doubleSided: true,
+        },
+      },
+      {
+        x: 5.4,
+        z: 32.5,
+        rotY: -0.35,
+        spec: {
+          variant: 'palm_sunset',
+          format: 'large_modern_billboard',
+          slogan: 'Golden Sands & Turquoise Waves',
+          eyebrow: 'PROMENADE SOUTHBOUND',
+          doubleSided: true,
+        },
+      },
+      {
+        x: 5.2,
+        z: 54.4,
+        rotY: -0.28,
+        spec: {
+          variant: 'boardwalk_breeze',
+          format: 'arched_coastal_stand',
+          slogan: 'Walk the Pier · Feel the Ocean Breeze',
+          eyebrow: 'BOARDWALK & SHORELINE',
+          doubleSided: true,
+        },
+      },
+      {
+        x: 38.0,
+        z: 51.0,
+        rotY: -0.68,
+        spec: {
+          variant: 'lighthouse_vista',
+          format: 'arched_coastal_stand',
+          slogan: 'Lighthouse Views & Endless Horizons',
+          eyebrow: 'LIGHTHOUSE POINT VISTA',
+          doubleSided: true,
+        },
+      },
+      {
+        x: -5.4,
+        z: 17.5,
+        rotY: 0.42,
+        spec: {
+          variant: 'coastal_roadside',
+          format: 'large_modern_billboard',
+          slogan: 'Sunlit Shores, Boardwalk & Ocean Breeze',
+          eyebrow: 'VISIT FONIMA COASTLINE',
+          doubleSided: true,
+        },
+      },
+      {
+        x: -20.5,
+        z: 45.2,
+        rotY: 0.28,
+        spec: {
+          variant: 'lagoon_shells',
+          format: 'vertical_totem',
+          slogan: 'Where Every Tide Feels Like Summer',
+          eyebrow: 'WEST SANDY COVE TRAIL',
+          doubleSided: true,
+        },
+      },
+    ];
+    for (const ad of southHarborBeachAdSpecs) {
+      const adMesh = signKit.createBeachAdvertisementSign(ad.spec);
+      const groundY = Math.max(0, getSouthHarborBeachElevation(ad.x, ad.z));
+      adMesh.position.set(ad.x, groundY, ad.z);
+      adMesh.rotation.y = ad.rotY;
+      worldGroup.add(adMesh);
+    }
+
+    // Great Naruto Bridge Vision City Approach Monument (completely off bridge lanes & sidewalks)
+    const narutoBridgeSouthMonument = signKit.createGreatNarutoBridgeMonument();
+    narutoBridgeSouthMonument.position.set(182.2, 0, -54.5);
+    narutoBridgeSouthMonument.rotation.y = -0.35;
+    worldGroup.add(narutoBridgeSouthMonument);
+
+    // Banana Island Roadside Welcome Sign at causeway arrival shoulder
+    const bananaIslandWelcome = signKit.createBananaIslandWelcomeSign();
+    bananaIslandWelcome.position.set(204.2, 0, -104.2);
+    bananaIslandWelcome.rotation.y = 0.25;
+    sunlitIslandGroup.add(bananaIslandWelcome);
+
+    // Fonima Civic & Residential Building Signs (added to worldGroup at clean roadside aprons)
+    const fonimaSigns: [string, string, string, number, number, number][] = [
+      ['WEST MAPLE LOFT', 'Fonima · Creative Residence', '#f59e0b', -19.2, -13.2, 0],
+      ['BLOSSOM CONSERVATORY', 'Fonima · Garden Residence', '#f472b6', 18.6, -13.2, 0],
+      ['HEARTHSTONE COMMONS', 'Fonima · Civic Residence', '#fb7185', 19.1, 13.2, Math.PI],
+      ['SUNBEAM ESPRESSO CAFÉ', 'Fonima · Artisan Roastery', '#f97316', -18.6, 13.2, Math.PI],
+      ['HORIZON ACADEMY', 'Fonima · Innovation School', '#38bdf8', 24.8, -25.6, 0],
+      ['CENTRAL STARLIGHT PARK', 'Fonima · Civic Plaza & Lawn', '#34d399', 2.8, 7.75, 0],
+    ];
+    for (const [title, subtitle, accentHex, sx, sz, ry] of fonimaSigns) {
+      const sign = signKit.createBuildingSign({
+        title,
+        subtitle,
+        style: 'fonima_civic',
+        accentHex,
+      });
+      sign.position.set(sx, 0, sz);
+      sign.rotation.y = ry;
+      worldGroup.add(sign);
+    }
+
+    // Vision City Villas & Futuristic Landmark Signs
+    const visionWorldSigns: [string, string, string, number, number, number][] = [
+      ['CYBER-SOLAR VILLA', 'Vision City · North Horizon', '#facc15', 182.6, -29.2, 0],
+      ['QUANTUM PRISM LOFT', 'Vision City · East Lagoon', '#38bdf8', 236.6, -11.4, 0],
+      ['EMERALD BIO-VILLA', 'Vision City · West Conservatory', '#34d399', 158.2, -11.4, 0],
+      ['STARLIGHT COUTURE MANOR', 'Vision City · West Lagoon', '#e879f9', 157.4, 11.2, Math.PI],
+      ['ASTRAL SANCTUARY VILLA', 'Vision City · East Horizon', '#a78bfa', 237.6, 11.4, Math.PI],
+    ];
+    for (const [title, subtitle, accentHex, sx, sz, ry] of visionWorldSigns) {
+      const sign = signKit.createBuildingSign({
+        title,
+        subtitle,
+        style: 'vision_futuristic',
+        accentHex,
+      });
+      sign.position.set(sx, 0, sz);
+      sign.rotation.y = ry;
+      worldGroup.add(sign);
+    }
+
+    const visionLocalSigns: [string, string, string, number, number, number][] = [
+      ['CYBER-CORE PLAZA', 'Vision City · Central Gyroscope', '#22d3ee', 4.6, 5.2, 0],
+      ['SOLSTICE BIO-DOME', 'Vision City · Botanical Dome', '#2dd4bf', -33.5, 12.2, Math.PI],
+      ['NOVA SYNTH-PYRAMID', 'Vision City · Laser Arena', '#e879f9', 28.5, 14.2, Math.PI],
+      ['AETHER SPIRE TOWER', 'Vision City · North Landmark', '#38bdf8', 30.8, -14.8, 0],
+      ['PRISM SKY-BRIDGE TOWERS', 'Vision City · Twin Spires', '#c084fc', -15.5, -15.8, 0],
+      ['EAST OCEAN OVERLOOK', 'Vision City · Horizon Deck', '#38bdf8', 48.5, -4.6, -Math.PI / 2],
+    ];
+    for (const [title, subtitle, accentHex, lx, lz, ry] of visionLocalSigns) {
+      const sign = signKit.createBuildingSign({
+        title,
+        subtitle,
+        style: 'vision_futuristic',
+        accentHex,
+      });
+      sign.position.set(lx, 0, lz);
+      sign.rotation.y = ry;
+      secondCityGroup.add(sign);
+    }
+
     // 4. Bioluminescent Evergreen Pines (🎄), Crystal-Sakura & Botanical Trees across J-Tech City
     const neoTreeCoords: [number, number, number][] = [
       [-14, -12, 1.15],
@@ -5147,8 +6182,8 @@ export const CityViewport3D: React.FC<CityViewport3DProps> = ({
       [-38, 8, 1.22],
       [38, -8, 1.22],
       [38, 8, 1.22],
-      [-8, -42, 1.18],
-      [8, -42, 1.18],
+      [-8, -38.5, 1.18],
+      [8, -38.5, 1.18],
       [-8, 44, 1.18],
       [8, 44, 1.18],
       [-44, -26, 1.25],
@@ -6015,7 +7050,7 @@ export const CityViewport3D: React.FC<CityViewport3DProps> = ({
     }[] = [];
 
     BUS_STOPS.forEach((stop) => {
-      const stopElev = stop.x > 55 && stop.x < 143 ? 0.22 : 0;
+      const stopElev = getBridgeSurfaceElevation(stop.x, stop.z);
       const stopGroup = new THREE.Group();
       stopGroup.position.set(stop.shelterX, stopElev, stop.shelterZ);
       stopGroup.rotation.y = stop.shelterRotY;
@@ -6752,7 +7787,7 @@ export const CityViewport3D: React.FC<CityViewport3DProps> = ({
     });
 
     // Extended Closed-Loop Inter-City Bus Route Waypoints
-    // Continuously serves Visions City <-> Golden Horizon Bridge <-> J-Tech City <-> Express Skybridge <-> Konoha <-> Shinobi Expressway (Sakura Crossing) <-> Visions City!
+    // Serves Visions City <-> Golden Horizon Bridge <-> J-Tech City <-> Sunlit Bay Island Station <-> Express Skybridge <-> Konoha <-> Shinobi Expressway <-> Visions City!
     const busRouteWaypoints: [number, number][] = [
       [-10.5, -10.5], // 0:  STOP 01 — North Academy & Solaris Bus Stop (Visions City)
       [-10.5, 10.5],  // 1:  STOP 02 — Sunbeam Café & River Bus Stop (Visions City)
@@ -6765,28 +7800,39 @@ export const CityViewport3D: React.FC<CityViewport3DProps> = ({
       [188.0, 5.2],   // 8:  Cyber-Core Plaza Ring South-West
       [198.0, 8.2],   // 9:  STOP 06 — Astral Lagoon & Bio-Dome Station (J-Tech City)
       [209.5, 0.0],   // 10: Cyber-Core Plaza Ring East
-      [198.0, -8.2],  // 11: Cyber-Core Plaza Ring North
-      [198.0, -15.0], // 12: J-Tech–Konoha Express Skybridge South Portal
-      [99.0, -367.5], // 13: J-Tech–Konoha Express Skybridge Mid-Span
-      [0.0, -720.0],  // 14: J-Tech Bridge & Torii Expressway Junction
-      [0.0, -800.0],  // 15: STOP 07 — Konoha Main Gate Arrival Terminal
-      [0.0, -844.0],  // 16: Central Pagoda Rotunda Archway
-      [0.0, -872.0],  // 17: Grand Central & Academy Ave Junction
-      [26.0, -872.0], // 18: STOP 08 — Konoha Hospital & Central Ave Stop
-      [57.8, -872.0], // 19: Central Academy River Bridge Eastbound
-      [74.0, -872.0], // 20: East-Bank Riverside Ave Northbound
-      [74.0, -924.0], // 21: Ave 3 & East-Bank Riverside Junction
-      [55.4, -924.0], // 22: North Clan River Bridge Westbound
-      [0.0, -924.0],  // 23: STOP 09 — Hokage Plaza & Kage HQ Terminal
-      [-42.0, -924.0],// 24: North Ave & West Connector St
-      [-42.0, -872.0],// 25: Mid Academy Ave & West Connector St
-      [-42.0, -816.0],// 26: South Market Ave & West Connector St
-      [-2.4, -816.0], // 27: Southbound Merge onto Grand Central Ave
-      [-2.4, -788.0], // 28: Konoha Main Gate Southbound
-      [-2.4, -720.0], // 29: Shinobi North Expressway Southbound
-      [-2.4, -381.0], // 30: STOP 10 — Sakura Crossing Post Town Station (Countryside Hwy)
-      [-2.4, -168.0], // 31: Shinobi Expressway Traveler Rest Plaza Southbound
-      [-2.4, -10.5],  // 32: Re-enter Visions City North Boulevard
+      [198.0, -48.0], // 11: J-Tech North Interchange -> Island Causeway
+      [198.0, -78.0], // 12: Island Access Causeway Mid-Span
+      [198.0, -104.0],// 13: Sunlit Bay Island Entry
+      [204.0, -124.0],// 14: Island Bus Station Pull-In Alignment
+      [216.0, -124.0],// 15: STOP 07 — Sunlit Bay Island Bus Station (Door faces North onto Platform!)
+      [228.0, -118.0],// 16: Island Bus Station East Turnaround
+      [224.0, -110.0],// 17: Island Bus Station Return Bend
+      [204.0, -110.0],// 18: Island Bus Station Return Lane
+      [198.0, -104.0],// 19: Southbound Causeway Departure
+      [198.0, -48.0], // 20: J-Tech North Interchange Westbound
+      [174.0, -48.0], // 21: J-Tech NW Skybridge Portal
+      [171.5, -66.0], // 22: Skybridge South Span Entry
+      [95.75, -380.0],// 23: J-Tech–Konoha Express Skybridge Mid-Span
+      [20.0, -694.0], // 24: Skybridge North Approach
+      [0.0, -728.0],  // 25: J-Tech Bridge & Shinobi Expressway Junction
+      [0.0, -800.0],  // 26: STOP 08 — Konoha Main Gate Arrival Terminal
+      [0.0, -844.0],  // 27: Central Pagoda Rotunda Archway
+      [0.0, -872.0],  // 28: Grand Central & Academy Ave Junction
+      [26.0, -872.0], // 29: STOP 09 — Konoha Hospital & Central Ave Stop
+      [57.8, -872.0], // 30: Central Academy River Bridge Eastbound
+      [74.0, -872.0], // 31: East-Bank Riverside Ave Northbound
+      [74.0, -924.0], // 32: Ave 3 & East-Bank Riverside Junction
+      [55.4, -924.0], // 33: North Clan River Bridge Westbound
+      [0.0, -924.0],  // 34: STOP 10 — Hokage Plaza & Kage HQ Terminal
+      [-42.0, -924.0],// 35: North Ave & West Connector St
+      [-42.0, -872.0],// 36: Mid Academy Ave & West Connector St
+      [-42.0, -816.0],// 37: South Market Ave & West Connector St
+      [-2.4, -816.0], // 38: Southbound Merge onto Grand Central Ave
+      [-2.4, -788.0], // 39: Konoha Main Gate Southbound
+      [-2.4, -720.0], // 40: Shinobi North Expressway Southbound
+      [-2.4, -381.0], // 41: STOP 11 — Sakura Crossing Post Town Station (Countryside Hwy)
+      [-2.4, -168.0], // 42: Shinobi Expressway Traveler Rest Plaza Southbound
+      [-2.4, -10.5],  // 43: Re-enter Visions City North Boulevard
     ];
     let busWaypointIndex = 1;
     let busCurrentSpeed = 5.5;
@@ -6962,7 +8008,7 @@ export const CityViewport3D: React.FC<CityViewport3DProps> = ({
       busWaypointIndex = targetStop.waypointIdx;
       busLastStoppedWaypoint = -1;
       if (instantPause) {
-        const stopElev = targetStop.x > 55 && targetStop.x < 143 ? 0.22 : 0;
+        const stopElev = getBridgeSurfaceElevation(targetStop.x, targetStop.z);
         busGroup.position.set(targetStop.x, stopElev + 0.04, targetStop.z);
         busCurrentSpeed = 0;
         busPrevSpeed = 0;
@@ -7640,11 +8686,14 @@ export const CityViewport3D: React.FC<CityViewport3DProps> = ({
       const key = e.key.toLowerCase();
       keysPressed[key] = true;
 
+      const isDroneOrMovie =
+        cameraViewModeRef.current === 'drone' || cameraViewModeRef.current === 'movie';
+
       if (e.code === 'Space') {
         e.preventDefault();
-        if (!e.repeat) triggerPlayerJump();
+        if (!e.repeat && !isDroneOrMovie) triggerPlayerJump();
       } else if ((e.key === 'Shift' || key === 'c') && !e.repeat) {
-        triggerPlayerSlide();
+        if (!isDroneOrMovie) triggerPlayerSlide();
       } else if (key === 'r' && !e.repeat) {
         snapCameraBehindPlayer();
       } else if (key === 'v' && !e.repeat) {
@@ -7714,8 +8763,8 @@ export const CityViewport3D: React.FC<CityViewport3DProps> = ({
       const endX = goingToNeo ? 184 : 36;
       const endZ = 0;
       const destinationLabel = goingToNeo
-        ? 'J-Tech City (🏙️)'
-        : 'Visions City Central Avenue (🏡)';
+        ? 'Vision City (🏙️)'
+        : 'Fonima Central Avenue (🏡)';
 
       callbacksRef.current.onClearCameraOverride();
       playerState.hasTapTarget = false;
@@ -7840,6 +8889,9 @@ export const CityViewport3D: React.FC<CityViewport3DProps> = ({
       const moveDist = Math.hypot(e.clientX - pointerDownPos.x, e.clientY - pointerDownPos.y);
 
       if (!isDraggingCamera && elapsed < 420 && moveDist < 12) {
+        if (cameraViewModeRef.current === 'movie' || cameraViewModeRef.current === 'drone') {
+          return;
+        }
         const rect = renderer.domElement.getBoundingClientRect();
         const rot = screenRotationRef.current;
         if (rot === 90) {
@@ -8614,14 +9666,15 @@ export const CityViewport3D: React.FC<CityViewport3DProps> = ({
           droneFlightRef.current.pitch = -0.12;
           droneFlightRef.current.active = true;
         }
-        if (Math.hypot(moveX, moveY) > 0.06) {
+        const touchThrust = droneTouchThrustRef.current;
+        const forwardFactor = THREE.MathUtils.clamp(-moveY + touchThrust.forward, -1.35, 1.35);
+        const strafeFactor = THREE.MathUtils.clamp(moveX + touchThrust.strafe, -1.35, 1.35);
+        if (Math.hypot(forwardFactor, strafeFactor) > 0.06) {
           const droneSpeed = droneFlightRef.current.speed * (sprintBonus > 1 ? 1.6 : 1.0);
           const fwdX = Math.sin(droneFlightRef.current.yaw);
           const fwdZ = Math.cos(droneFlightRef.current.yaw);
-          const sideX = Math.cos(droneFlightRef.current.yaw);
-          const sideZ = -Math.sin(droneFlightRef.current.yaw);
-          const forwardFactor = -moveY;
-          const strafeFactor = moveX;
+          const sideX = -Math.cos(droneFlightRef.current.yaw);
+          const sideZ = Math.sin(droneFlightRef.current.yaw);
           droneFlightRef.current.x += (fwdX * forwardFactor + sideX * strafeFactor) * droneSpeed * dt;
           droneFlightRef.current.z += (fwdZ * forwardFactor + sideZ * strafeFactor) * droneSpeed * dt;
         }
@@ -9042,9 +10095,19 @@ export const CityViewport3D: React.FC<CityViewport3DProps> = ({
             Math.cos(wz * 0.07 + elapsed * 1.3) * 0.12;
         }
         waterPosAttr.needsUpdate = true;
+
+        // Gentle shoreward swells across South Harbor Beach turquoise coastal water
+        for (let i = 0; i < southHarborWaterPosAttr.count; i++) {
+          const meta = shWaterMeta[i];
+          const swell =
+            Math.sin(meta.rad * 0.34 - elapsed * 1.85 + Math.sin(meta.ang * 3.0) * 0.7) * 0.068 +
+            Math.cos(meta.ang * 5.0 + elapsed * 1.15) * 0.032;
+          southHarborWaterPosArr[i * 3 + 1] = meta.baseY + swell * meta.waveAmp;
+        }
+        southHarborWaterPosAttr.needsUpdate = true;
       }
 
-      // Shoreline white sea-foam rings washing in and out against the beach
+      // Shoreline white sea-foam rings + South Harbor Beach contoured lapping surf ribbons
       const foamWave1 = Math.sin(elapsed * 1.7);
       const foamWave2 = Math.cos(elapsed * 1.7);
       foamRing1.scale.setScalar(1 + foamWave1 * 0.012);
@@ -9052,6 +10115,8 @@ export const CityViewport3D: React.FC<CityViewport3DProps> = ({
       foamRing2.scale.setScalar(1 + foamWave2 * 0.014);
       foamRingMat2.opacity = 0.28 + (foamWave2 + 1) * 0.15;
       neoFoamRing1.scale.setScalar(1 + foamWave1 * 0.012);
+      seaFoamLaceTex.offset.x = (elapsed * 0.018) % 1;
+      updateCoastalFoamRibbons(elapsed);
 
       // Animate Bridge Speed-Boost Energy Rings & Project Clickable 3D Bridge Tag
       bridgeSpeedRings.forEach((ring, rIdx) => {
@@ -9993,7 +11058,7 @@ export const CityViewport3D: React.FC<CityViewport3DProps> = ({
           const isBridgeSegment = bx > 52 && bx < 144 && Math.abs(bz) < 8;
           const isExpresswayOrSkybridge =
             (bz < -45 && bz > -780 && Math.abs(bx) < 12) ||
-            (bz < -20 && bz > -718 && bx > 6 && bx < 194);
+            getSkybridgeSurfaceInfo(bx, bz, 6.8).onDeck;
           const isApproachingStop = Boolean(matchingBusStop && busDist < 11.5);
           const desiredBusYaw = Math.atan2(dirX, dirZ);
           const busYawDiff = normalizeAngle(desiredBusYaw - busGroup.rotation.y);
@@ -10774,330 +11839,392 @@ export const CityViewport3D: React.FC<CityViewport3DProps> = ({
       {/* Three.js Canvas Mount */}
       <div ref={mountRef} className="w-full h-full cursor-grab active:cursor-grabbing" />
 
-      {/* Contextual Interactions: Benches/Chairs, Car, Bus */}
-      {/* 1. Stand Up (when seated on bench or chair) */}
-      {playerSittingSpot && (
-        <div className="fixed bottom-6 right-6 z-20 pointer-events-auto">
-          <button
-            type="button"
-            onClick={() => callbacksRef.current.onPlayerStandUp?.()}
-            className="h-11 px-5 rounded-full bg-slate-900/90 hover:bg-slate-800 text-white font-semibold text-xs sm:text-sm backdrop-blur-md border border-emerald-400/40 shadow-xl flex items-center gap-2 active:scale-95 transition"
-            aria-label="Stand Up"
-          >
-            <span className="text-emerald-400 text-base">⬆️</span>
-            <span>Stand Up</span>
-          </button>
-        </div>
-      )}
-
-      {/* 2. Sit / Relax (when approaching a bench or chair) */}
-      {!playerSittingSpot &&
-        !isRidingCyberCar &&
-        !isRidingBus &&
-        contextualInteraction.type === 'seat' && (
-          <div className="fixed bottom-6 right-6 z-20 pointer-events-auto">
-            <button
-              type="button"
-              onClick={() => {
-                if (contextualInteraction.seatInfo) {
-                  callbacksRef.current.onSelectSeat?.(contextualInteraction.seatInfo);
-                }
-              }}
-              className="h-11 px-5 rounded-full bg-slate-900/90 hover:bg-slate-800 text-white font-semibold text-xs sm:text-sm backdrop-blur-md border border-amber-400/40 shadow-xl flex items-center gap-2 active:scale-95 transition"
-              aria-label="Sit or Relax on bench"
-            >
-              <span className="text-base">🪑</span>
-              <span>Sit / Relax</span>
-            </button>
-          </div>
-        )}
-
-      {/* 3. Enter Car (when approaching the supercar) */}
-      {!playerSittingSpot &&
-        !isRidingCyberCar &&
-        !isRidingBus &&
-        contextualInteraction.type === 'car' && (
-          <div className="fixed bottom-6 right-6 z-20 pointer-events-auto">
-            <button
-              type="button"
-              onClick={() => boardCyberCarActionRef.current?.()}
-              className="h-11 px-5 rounded-full bg-cyan-950/90 hover:bg-cyan-900 text-white font-semibold text-xs sm:text-sm backdrop-blur-md border border-cyan-400/40 shadow-xl flex items-center gap-2 active:scale-95 transition"
-              aria-label="Enter Car"
-            >
-              <span className="text-base">🏎️</span>
-              <span>Enter Car</span>
-            </button>
-          </div>
-        )}
-
-      {/* 4. In-Car Controls (when seated inside supercar) */}
-      {isRidingCyberCar && (
-        <div className="fixed bottom-6 right-6 z-20 pointer-events-auto flex flex-col items-end gap-2">
-          {/* Active Autopilot Destination & Remaining Distance Pill */}
-          {isCarAutopilotActive && activeGpsRoute && (
-            <div className="px-3.5 py-2 rounded-2xl bg-slate-950/92 backdrop-blur-md border border-emerald-400/45 text-white text-xs shadow-xl flex items-center gap-2.5 max-w-[300px]">
-              <span className="text-emerald-300 font-bold shrink-0">AUTOPILOT</span>
-              <span className="text-slate-400">·</span>
-              <span className="truncate font-semibold">{activeGpsRoute.destination.shortName}</span>
-              <span className="text-sky-300 font-bold tabular-nums shrink-0">
-                {formatDistanceMeters(activeGpsRoute.remainingDistanceMeters)}
-              </span>
+      {/* Contextual Interactions: Benches/Chairs, Car, Bus (hidden in Movie & Drone modes) */}
+      {cameraViewMode !== 'movie' && cameraViewMode !== 'drone' && (
+        <>
+          {/* 1. Stand Up (when seated on bench or chair) */}
+          {playerSittingSpot && (
+            <div className="fixed bottom-6 right-6 z-20 pointer-events-auto">
+              <button
+                type="button"
+                onClick={() => callbacksRef.current.onPlayerStandUp?.()}
+                className="h-11 px-5 rounded-full bg-slate-900/90 hover:bg-slate-800 text-white font-semibold text-xs sm:text-sm backdrop-blur-md border border-emerald-400/40 shadow-xl flex items-center gap-2 active:scale-95 transition"
+                aria-label="Stand Up"
+              >
+                <span className="text-emerald-400 text-base">⬆️</span>
+                <span>Stand Up</span>
+              </button>
             </div>
           )}
 
-          {/* Live Car Telemetry Pill (Static status indicator, tabular numbers) */}
-          <div className="px-3.5 py-1.5 rounded-full bg-slate-950/90 backdrop-blur-md border border-cyan-500/30 text-white text-xs font-semibold flex items-center gap-2 shadow-lg">
-            <span
-              className={`w-2 h-2 rounded-full ${
-                cyberCarTelemetry.trafficLightWait
-                  ? 'bg-rose-400'
-                  : isCarAutopilotActive
-                  ? 'bg-emerald-400'
-                  : 'bg-cyan-400'
-              }`}
-            />
-            <span className="tabular-nums">{cyberCarTelemetry.speedKmh} km/h</span>
-            <span className="text-slate-400">·</span>
-            <span className="text-cyan-300">Gear {cyberCarTelemetry.gear}</span>
-            {cyberCarTelemetry.trafficLightWait && (
-              <>
-                <span className="text-slate-400">·</span>
-                <span className="text-rose-300">Red Light</span>
-              </>
-            )}
-          </div>
-
-          <div className="flex flex-wrap items-center justify-end gap-2">
-            {/* STOP AUTOPILOT button visible at all times while Autopilot is active */}
-            {isCarAutopilotActive ? (
-              <button
-                type="button"
-                onClick={() => onStopCarAutopilot?.('user_stopped')}
-                className="min-h-[44px] px-4 rounded-full bg-rose-950/95 hover:bg-rose-900 text-white font-bold text-xs sm:text-sm backdrop-blur-md border border-rose-400/50 shadow-xl flex items-center gap-1.5 active:scale-95 transition"
-                aria-label="Stop Autopilot"
-              >
-                <span>STOP AUTOPILOT</span>
-              </button>
-            ) : activeGpsRoute && !activeGpsRoute.vehicleUnavailableReason ? (
-              <button
-                type="button"
-                onClick={() => onStartCarAutopilot?.()}
-                className="min-h-[44px] px-4 rounded-full bg-emerald-950/95 hover:bg-emerald-900 text-white font-bold text-xs sm:text-sm backdrop-blur-md border border-emerald-400/50 shadow-xl flex items-center gap-1.5 active:scale-95 transition"
-                aria-label="Start Autopilot"
-              >
-                <span>START AUTOPILOT</span>
-              </button>
-            ) : (
-              <button
-                type="button"
-                onClick={() => onOpenWorldMap?.()}
-                className="min-h-[44px] px-4 rounded-full bg-sky-950/90 hover:bg-sky-900 text-sky-100 font-semibold text-xs sm:text-sm backdrop-blur-md border border-sky-400/40 shadow-xl flex items-center gap-1.5 active:scale-95 transition"
-                aria-label="Open Map for Autopilot"
-              >
-                <span>Set Map Route</span>
-              </button>
-            )}
-
-            {!isCarAutopilotActive && (
-              <button
-                type="button"
-                onClick={() => toggleCyberCarMoveRef.current?.()}
-                className={`min-h-[44px] px-4 rounded-full font-semibold text-xs sm:text-sm backdrop-blur-md border shadow-xl flex items-center gap-1.5 active:scale-95 transition ${
-                  isCyberCarMoving
-                    ? 'bg-rose-950/90 hover:bg-rose-900 text-white border-rose-500/40'
-                    : 'bg-emerald-950/90 hover:bg-emerald-900 text-white border-emerald-500/40'
-                }`}
-                aria-label={isCyberCarMoving ? 'Stop Car' : 'Drive Car'}
-              >
-                <span>{isCyberCarMoving ? 'Stop' : 'Drive'}</span>
-              </button>
-            )}
-
-            <button
-              type="button"
-              onClick={() => exitCyberCarActionRef.current?.()}
-              className="min-h-[44px] px-4 rounded-full bg-slate-900/90 hover:bg-slate-800 text-white font-semibold text-xs sm:text-sm backdrop-blur-md border border-white/20 shadow-xl flex items-center gap-1.5 active:scale-95 transition"
-              aria-label="Exit Car"
-            >
-              <span>Exit Car</span>
-            </button>
-          </div>
-        </div>
-      )}
-
-      {/* 5. Enter Bus (when approaching the transit coach) */}
-      {!playerSittingSpot &&
-        !isRidingCyberCar &&
-        !isRidingBus &&
-        contextualInteraction.type === 'bus' && (
-          <div className="fixed bottom-6 right-6 z-20 pointer-events-auto">
-            <button
-              type="button"
-              onClick={() => boardBusActionRef.current?.()}
-              className="h-11 px-5 rounded-full bg-amber-950/90 hover:bg-amber-900 text-white font-semibold text-xs sm:text-sm backdrop-blur-md border border-amber-400/40 shadow-xl flex items-center gap-2 active:scale-95 transition"
-              aria-label="Enter Bus"
-            >
-              <span className="text-base">🚌</span>
-              <span>Enter Bus</span>
-            </button>
-          </div>
-        )}
-
-      {/* 6. In-Bus Controls (when seated inside bus) */}
-      {isRidingBus && (
-        <div className="fixed bottom-6 right-6 z-20 pointer-events-auto flex flex-col items-end gap-2">
-          <div className="px-3.5 py-1.5 rounded-full bg-slate-950/90 backdrop-blur-md border border-amber-500/30 text-white text-xs font-semibold flex items-center gap-2 shadow-lg max-w-[280px]">
-            <span className="w-2 h-2 rounded-full bg-amber-400 shrink-0" />
-            <span className="tabular-nums">🚌 {busUiStatus.speedKmh} km/h</span>
-            <span className="text-slate-400">·</span>
-            <span className="text-amber-300 truncate">{busUiStatus.stopName}</span>
-          </div>
-          <div className="flex items-center gap-2">
-            <button
-              type="button"
-              onClick={() => {
-                const nextMode = busDriveMode === 'auto_route' ? 'manual' : 'auto_route';
-                setBusDriveMode(nextMode);
-                busDriveModeRef.current = nextMode;
-              }}
-              className="h-11 px-3.5 rounded-full bg-slate-900/90 hover:bg-slate-800 text-white font-semibold text-xs backdrop-blur-md border border-white/20 shadow-xl flex items-center gap-1.5 active:scale-95 transition"
-              aria-label="Toggle Route or Manual Drive"
-            >
-              <span>{busDriveMode === 'auto_route' ? '🧭 Auto Route' : '🕹️ Manual Drive'}</span>
-            </button>
-            <button
-              type="button"
-              onClick={() => exitBusActionRef.current?.()}
-              className="h-11 px-4 rounded-full bg-slate-900/90 hover:bg-slate-800 text-white font-semibold text-xs sm:text-sm backdrop-blur-md border border-white/20 shadow-xl flex items-center gap-1.5 active:scale-95 transition"
-              aria-label="Exit Bus"
-            >
-              <span>🚪 Exit Bus</span>
-            </button>
-          </div>
-        </div>
-      )}
-
-      {/* 7. Movie Tour Cinematic HUD */}
-      {cameraViewMode === 'movie' && (
-        <div className="fixed top-14 left-1/2 -translate-x-1/2 z-30 pointer-events-auto w-[92%] max-w-md">
-          <div className="p-4 rounded-3xl bg-slate-950/92 backdrop-blur-xl border border-amber-400/40 shadow-2xl text-white">
-            <div className="flex items-center justify-between gap-2 mb-2">
-              <div className="flex items-center gap-2">
-                <span className="px-2.5 py-0.5 rounded-full text-[10px] font-bold tracking-wider bg-amber-500/20 text-amber-300 border border-amber-400/30 uppercase">
-                  🎬 Movie Tour
-                </span>
-                <span className="text-xs text-slate-400">
-                  {movieTourUi.index + 1} / {movieTourUi.total}
-                </span>
+          {/* 2. Sit / Relax (when approaching a bench or chair) */}
+          {!playerSittingSpot &&
+            !isRidingCyberCar &&
+            !isRidingBus &&
+            contextualInteraction.type === 'seat' && (
+              <div className="fixed bottom-6 right-6 z-20 pointer-events-auto">
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (contextualInteraction.seatInfo) {
+                      callbacksRef.current.onSelectSeat?.(contextualInteraction.seatInfo);
+                    }
+                  }}
+                  className="h-11 px-5 rounded-full bg-slate-900/90 hover:bg-slate-800 text-white font-semibold text-xs sm:text-sm backdrop-blur-md border border-amber-400/40 shadow-xl flex items-center gap-2 active:scale-95 transition"
+                  aria-label="Sit or Relax on bench"
+                >
+                  <span className="text-base">🪑</span>
+                  <span>Sit / Relax</span>
+                </button>
               </div>
-              <button
-                type="button"
-                onClick={() => switchCameraMode('chase')}
-                className="h-7 px-2.5 rounded-full bg-white/10 hover:bg-white/20 text-slate-300 text-xs font-semibold flex items-center gap-1 transition active:scale-95"
-                aria-label="Exit Movie Tour"
-              >
-                <span>✕ Exit</span>
-              </button>
-            </div>
-            <div className="font-bold text-sm sm:text-base text-amber-100">{movieTourUi.title}</div>
-            <div className="text-xs text-slate-300/80 mb-3 line-clamp-1">{movieTourUi.subtitle}</div>
+            )}
 
-            {/* Tour Controls */}
-            <div className="flex items-center justify-between gap-1.5 pt-2 border-t border-white/10">
-              <button
-                type="button"
-                onClick={prevMovieScene}
-                className="h-8 px-3 rounded-full bg-slate-900 hover:bg-slate-800 border border-white/10 text-xs font-medium text-slate-200 active:scale-95 transition"
-                aria-label="Previous Scene"
-              >
-                ⏮️ Prev
-              </button>
-              <button
-                type="button"
-                onClick={toggleMoviePlay}
-                className="h-8 px-4 rounded-full bg-amber-500/20 hover:bg-amber-500/30 border border-amber-400/40 text-xs font-semibold text-amber-200 active:scale-95 transition"
-                aria-label={movieTourUi.isPlaying ? 'Pause Tour' : 'Play Tour'}
-              >
-                {movieTourUi.isPlaying ? '⏸️ Pause' : '▶️ Play'}
-              </button>
-              <button
-                type="button"
-                onClick={nextMovieScene}
-                className="h-8 px-3 rounded-full bg-slate-900 hover:bg-slate-800 border border-white/10 text-xs font-medium text-slate-200 active:scale-95 transition"
-                aria-label="Next Scene"
-              >
-                ⏭️ Next
-              </button>
-              <button
-                type="button"
-                onClick={toggleMovieSpeed}
-                className="h-8 px-2.5 rounded-full bg-slate-900 hover:bg-slate-800 border border-white/10 text-xs font-medium text-amber-300 active:scale-95 transition"
-                aria-label="Tour Speed"
-              >
-                {movieTourUi.speed}x
-              </button>
+          {/* 3. Enter Car (when approaching the supercar) */}
+          {!playerSittingSpot &&
+            !isRidingCyberCar &&
+            !isRidingBus &&
+            contextualInteraction.type === 'car' && (
+              <div className="fixed bottom-6 right-6 z-20 pointer-events-auto">
+                <button
+                  type="button"
+                  onClick={() => boardCyberCarActionRef.current?.()}
+                  className="h-11 px-5 rounded-full bg-cyan-950/90 hover:bg-cyan-900 text-white font-semibold text-xs sm:text-sm backdrop-blur-md border border-cyan-400/40 shadow-xl flex items-center gap-2 active:scale-95 transition"
+                  aria-label="Enter Car"
+                >
+                  <span className="text-base">🏎️</span>
+                  <span>Enter Car</span>
+                </button>
+              </div>
+            )}
+
+          {/* 4. In-Car Controls (when seated inside supercar) */}
+          {isRidingCyberCar && (
+            <div className="fixed bottom-6 right-6 z-20 pointer-events-auto flex flex-col items-end gap-2">
+              {isCarAutopilotActive && activeGpsRoute && (
+                <div className="px-3.5 py-2 rounded-2xl bg-slate-950/92 backdrop-blur-md border border-emerald-400/45 text-white text-xs shadow-xl flex items-center gap-2.5 max-w-[300px]">
+                  <span className="text-emerald-300 font-bold shrink-0">AUTOPILOT</span>
+                  <span className="text-slate-400">·</span>
+                  <span className="truncate font-semibold">{activeGpsRoute.destination.shortName}</span>
+                  <span className="text-sky-300 font-bold tabular-nums shrink-0">
+                    {formatDistanceMeters(activeGpsRoute.remainingDistanceMeters)}
+                  </span>
+                </div>
+              )}
+
+              <div className="px-3.5 py-1.5 rounded-full bg-slate-950/90 backdrop-blur-md border border-cyan-500/30 text-white text-xs font-semibold flex items-center gap-2 shadow-lg">
+                <span
+                  className={`w-2 h-2 rounded-full ${
+                    cyberCarTelemetry.trafficLightWait
+                      ? 'bg-rose-400'
+                      : isCarAutopilotActive
+                      ? 'bg-emerald-400'
+                      : 'bg-cyan-400'
+                  }`}
+                />
+                <span className="tabular-nums">{cyberCarTelemetry.speedKmh} km/h</span>
+                <span className="text-slate-400">·</span>
+                <span className="text-cyan-300">Gear {cyberCarTelemetry.gear}</span>
+                {cyberCarTelemetry.trafficLightWait && (
+                  <>
+                    <span className="text-slate-400">·</span>
+                    <span className="text-rose-300">Red Light</span>
+                  </>
+                )}
+              </div>
+
+              <div className="flex flex-wrap items-center justify-end gap-2">
+                {isCarAutopilotActive ? (
+                  <button
+                    type="button"
+                    onClick={() => onStopCarAutopilot?.('user_stopped')}
+                    className="min-h-[44px] px-4 rounded-full bg-rose-950/95 hover:bg-rose-900 text-white font-bold text-xs sm:text-sm backdrop-blur-md border border-rose-400/50 shadow-xl flex items-center gap-1.5 active:scale-95 transition"
+                    aria-label="Stop Autopilot"
+                  >
+                    <span>STOP AUTOPILOT</span>
+                  </button>
+                ) : activeGpsRoute && !activeGpsRoute.vehicleUnavailableReason ? (
+                  <button
+                    type="button"
+                    onClick={() => onStartCarAutopilot?.()}
+                    className="min-h-[44px] px-4 rounded-full bg-emerald-950/95 hover:bg-emerald-900 text-white font-bold text-xs sm:text-sm backdrop-blur-md border border-emerald-400/50 shadow-xl flex items-center gap-1.5 active:scale-95 transition"
+                    aria-label="Start Autopilot"
+                  >
+                    <span>START AUTOPILOT</span>
+                  </button>
+                ) : (
+                  <button
+                    type="button"
+                    onClick={() => onOpenWorldMap?.()}
+                    className="min-h-[44px] px-4 rounded-full bg-sky-950/90 hover:bg-sky-900 text-sky-100 font-semibold text-xs sm:text-sm backdrop-blur-md border border-sky-400/40 shadow-xl flex items-center gap-1.5 active:scale-95 transition"
+                    aria-label="Open Map for Autopilot"
+                  >
+                    <span>Set Map Route</span>
+                  </button>
+                )}
+
+                {!isCarAutopilotActive && (
+                  <button
+                    type="button"
+                    onClick={() => toggleCyberCarMoveRef.current?.()}
+                    className={`min-h-[44px] px-4 rounded-full font-semibold text-xs sm:text-sm backdrop-blur-md border shadow-xl flex items-center gap-1.5 active:scale-95 transition ${
+                      isCyberCarMoving
+                        ? 'bg-rose-950/90 hover:bg-rose-900 text-white border-rose-500/40'
+                        : 'bg-emerald-950/90 hover:bg-emerald-900 text-white border-emerald-500/40'
+                    }`}
+                    aria-label={isCyberCarMoving ? 'Stop Car' : 'Drive Car'}
+                  >
+                    <span>{isCyberCarMoving ? 'Stop' : 'Drive'}</span>
+                  </button>
+                )}
+
+                <button
+                  type="button"
+                  onClick={() => exitCyberCarActionRef.current?.()}
+                  className="min-h-[44px] px-4 rounded-full bg-slate-900/90 hover:bg-slate-800 text-white font-semibold text-xs sm:text-sm backdrop-blur-md border border-white/20 shadow-xl flex items-center gap-1.5 active:scale-95 transition"
+                  aria-label="Exit Car"
+                >
+                  <span>Exit Car</span>
+                </button>
+              </div>
             </div>
+          )}
+
+          {/* 5. Enter Bus (when approaching the transit coach) */}
+          {!playerSittingSpot &&
+            !isRidingCyberCar &&
+            !isRidingBus &&
+            contextualInteraction.type === 'bus' && (
+              <div className="fixed bottom-6 right-6 z-20 pointer-events-auto">
+                <button
+                  type="button"
+                  onClick={() => boardBusActionRef.current?.()}
+                  className="h-11 px-5 rounded-full bg-amber-950/90 hover:bg-amber-900 text-white font-semibold text-xs sm:text-sm backdrop-blur-md border border-amber-400/40 shadow-xl flex items-center gap-2 active:scale-95 transition"
+                  aria-label="Enter Bus"
+                >
+                  <span className="text-base">🚌</span>
+                  <span>Enter Bus</span>
+                </button>
+              </div>
+            )}
+
+          {/* 6. In-Bus Controls (when seated inside bus) */}
+          {isRidingBus && (
+            <div className="fixed bottom-6 right-6 z-20 pointer-events-auto flex flex-col items-end gap-2">
+              <div className="px-3.5 py-1.5 rounded-full bg-slate-950/90 backdrop-blur-md border border-amber-500/30 text-white text-xs font-semibold flex items-center gap-2 shadow-lg max-w-[280px]">
+                <span className="w-2 h-2 rounded-full bg-amber-400 shrink-0" />
+                <span className="tabular-nums">🚌 {busUiStatus.speedKmh} km/h</span>
+                <span className="text-slate-400">·</span>
+                <span className="text-amber-300 truncate">{busUiStatus.stopName}</span>
+              </div>
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => {
+                    const nextMode = busDriveMode === 'auto_route' ? 'manual' : 'auto_route';
+                    setBusDriveMode(nextMode);
+                    busDriveModeRef.current = nextMode;
+                  }}
+                  className="h-11 px-3.5 rounded-full bg-slate-900/90 hover:bg-slate-800 text-white font-semibold text-xs backdrop-blur-md border border-white/20 shadow-xl flex items-center gap-1.5 active:scale-95 transition"
+                  aria-label="Toggle Route or Manual Drive"
+                >
+                  <span>{busDriveMode === 'auto_route' ? '🧭 Auto Route' : '🕹️ Manual Drive'}</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => exitBusActionRef.current?.()}
+                  className="h-11 px-4 rounded-full bg-slate-900/90 hover:bg-slate-800 text-white font-semibold text-xs sm:text-sm backdrop-blur-md border border-white/20 shadow-xl flex items-center gap-1.5 active:scale-95 transition"
+                  aria-label="Exit Bus"
+                >
+                  <span>🚪 Exit Bus</span>
+                </button>
+              </div>
+            </div>
+          )}
+        </>
+      )}
+
+      {/* 7. Compact Movie Tour HUD (Title, Play/Pause, Exit only) */}
+      {cameraViewMode === 'movie' && (
+        <div className="fixed top-3 left-1/2 -translate-x-1/2 z-30 pointer-events-auto max-w-[94vw]">
+          <div className="flex items-center gap-2 sm:gap-3 px-3 sm:px-4 py-2 rounded-full bg-slate-950/85 backdrop-blur-xl border border-amber-400/35 shadow-2xl text-white">
+            <span className="w-2 h-2 rounded-full bg-amber-400 shrink-0" />
+            <span className="text-xs sm:text-sm font-semibold text-amber-50 truncate max-w-[170px] sm:max-w-[260px]">
+              {movieTourUi.title}
+            </span>
+            <button
+              type="button"
+              onClick={toggleMoviePlay}
+              className="h-8 px-3 rounded-full bg-amber-500/20 hover:bg-amber-500/30 border border-amber-400/40 text-xs font-semibold text-amber-200 shrink-0 active:scale-95 transition"
+              aria-label={movieTourUi.isPlaying ? 'Pause Tour' : 'Play Tour'}
+            >
+              {movieTourUi.isPlaying ? 'Pause' : 'Play'}
+            </button>
+            <button
+              type="button"
+              onClick={() =>
+                switchCameraMode(isRidingCyberCar || isRidingBus ? 'vehicle' : 'chase')
+              }
+              className="h-8 px-3 rounded-full bg-white/10 hover:bg-white/20 border border-white/15 text-xs font-semibold text-slate-100 shrink-0 active:scale-95 transition"
+              aria-label="Exit Movie Tour"
+            >
+              Exit
+            </button>
           </div>
         </div>
       )}
 
-      {/* 8. Free-Flight Recon Drone HUD */}
+      {/* 8. Clean Recon Drone HUD (Exit + compact flight controls, no player joystick) */}
       {cameraViewMode === 'drone' && (
         <>
-          {/* Top Drone Status Bar */}
-          <div className="fixed top-14 left-1/2 -translate-x-1/2 z-30 pointer-events-auto flex items-center gap-2 px-4 py-2 rounded-full bg-slate-950/92 backdrop-blur-xl border border-cyan-400/40 shadow-2xl text-white text-xs">
-            <span className="w-2 h-2 rounded-full bg-cyan-400 animate-pulse" />
-            <span className="font-bold tracking-wider text-cyan-300 uppercase">🛸 Recon Drone</span>
-            <span className="text-slate-400">·</span>
-            <span className="tabular-nums font-mono text-cyan-100 font-semibold">{droneAltitudeUi}m</span>
-            <span className="text-slate-400">·</span>
+          {/* Top Compact Drone Status & Exit */}
+          <div className="fixed top-3 left-1/2 -translate-x-1/2 z-30 pointer-events-auto flex items-center gap-2.5 px-3.5 py-1.5 rounded-full bg-slate-950/85 backdrop-blur-xl border border-cyan-400/35 shadow-2xl text-white text-xs max-w-[94vw]">
+            <span className="w-2 h-2 rounded-full bg-cyan-400 animate-pulse shrink-0" />
+            <span className="font-semibold tracking-wide text-cyan-200 shrink-0">Drone</span>
+            <span className="text-slate-500">·</span>
+            <span className="tabular-nums font-mono text-cyan-100 font-semibold shrink-0">
+              {Math.round(droneAltitudeUi)}m
+            </span>
             <button
               type="button"
-              onClick={() => switchCameraMode('chase')}
-              className="ml-1 h-6 px-2.5 rounded-full bg-rose-500/20 hover:bg-rose-500/30 border border-rose-400/30 text-rose-200 text-[11px] font-semibold transition active:scale-95"
+              onClick={() =>
+                switchCameraMode(isRidingCyberCar || isRidingBus ? 'vehicle' : 'chase')
+              }
+              className="ml-1 h-7 px-3 rounded-full bg-rose-500/25 hover:bg-rose-500/35 border border-rose-400/40 text-rose-100 text-xs font-semibold shrink-0 transition active:scale-95"
               aria-label="Exit Drone"
             >
-              ✕ Exit
+              Exit Drone
             </button>
           </div>
 
-          {/* Vertical Ascend / Descend Floating Touch Controls */}
-          <div className="fixed right-5 top-1/2 -translate-y-1/2 z-30 pointer-events-auto flex flex-col gap-3">
+          {/* Bottom-Left Compact Flight Direction Buttons (Drag screen to steer 360°) */}
+          <div className="fixed bottom-5 left-5 z-30 pointer-events-auto grid grid-cols-3 gap-1.5 w-[124px]">
+            <div />
             <button
               type="button"
               onPointerDown={(e) => {
                 e.preventDefault();
-                droneFlightRef.current.verticalVelocity = 16.0;
+                droneTouchThrustRef.current.forward = 1;
               }}
               onPointerUp={() => {
-                droneFlightRef.current.verticalVelocity = 0;
+                droneTouchThrustRef.current.forward = 0;
+              }}
+              onPointerCancel={() => {
+                droneTouchThrustRef.current.forward = 0;
               }}
               onPointerLeave={() => {
-                droneFlightRef.current.verticalVelocity = 0;
+                droneTouchThrustRef.current.forward = 0;
               }}
-              className="w-14 h-14 rounded-2xl bg-slate-950/90 hover:bg-cyan-950/90 active:bg-cyan-900 border border-cyan-400/50 backdrop-blur-xl shadow-2xl flex flex-col items-center justify-center text-cyan-300 select-none touch-none active:scale-95 transition"
-              aria-label="Ascend Drone"
+              className="w-10 h-10 rounded-xl bg-slate-950/80 hover:bg-cyan-950/85 active:bg-cyan-900 border border-cyan-400/35 backdrop-blur-md shadow-lg flex items-center justify-center text-cyan-200 text-sm font-bold select-none touch-none active:scale-95 transition"
+              aria-label="Fly Drone Forward"
             >
-              <span className="text-lg leading-none font-black">▲</span>
-              <span className="text-[9px] font-bold tracking-wider uppercase mt-0.5">UP</span>
+              ▲
+            </button>
+            <div />
+            <button
+              type="button"
+              onPointerDown={(e) => {
+                e.preventDefault();
+                droneTouchThrustRef.current.strafe = -1;
+              }}
+              onPointerUp={() => {
+                droneTouchThrustRef.current.strafe = 0;
+              }}
+              onPointerCancel={() => {
+                droneTouchThrustRef.current.strafe = 0;
+              }}
+              onPointerLeave={() => {
+                droneTouchThrustRef.current.strafe = 0;
+              }}
+              className="w-10 h-10 rounded-xl bg-slate-950/80 hover:bg-cyan-950/85 active:bg-cyan-900 border border-cyan-400/35 backdrop-blur-md shadow-lg flex items-center justify-center text-cyan-200 text-sm font-bold select-none touch-none active:scale-95 transition"
+              aria-label="Fly Drone Left"
+            >
+              ◀
             </button>
             <button
               type="button"
               onPointerDown={(e) => {
                 e.preventDefault();
-                droneFlightRef.current.verticalVelocity = -16.0;
+                droneTouchThrustRef.current.forward = -1;
               }}
               onPointerUp={() => {
+                droneTouchThrustRef.current.forward = 0;
+              }}
+              onPointerCancel={() => {
+                droneTouchThrustRef.current.forward = 0;
+              }}
+              onPointerLeave={() => {
+                droneTouchThrustRef.current.forward = 0;
+              }}
+              className="w-10 h-10 rounded-xl bg-slate-950/80 hover:bg-cyan-950/85 active:bg-cyan-900 border border-cyan-400/35 backdrop-blur-md shadow-lg flex items-center justify-center text-cyan-200 text-sm font-bold select-none touch-none active:scale-95 transition"
+              aria-label="Fly Drone Backward"
+            >
+              ▼
+            </button>
+            <button
+              type="button"
+              onPointerDown={(e) => {
+                e.preventDefault();
+                droneTouchThrustRef.current.strafe = 1;
+              }}
+              onPointerUp={() => {
+                droneTouchThrustRef.current.strafe = 0;
+              }}
+              onPointerCancel={() => {
+                droneTouchThrustRef.current.strafe = 0;
+              }}
+              onPointerLeave={() => {
+                droneTouchThrustRef.current.strafe = 0;
+              }}
+              className="w-10 h-10 rounded-xl bg-slate-950/80 hover:bg-cyan-950/85 active:bg-cyan-900 border border-cyan-400/35 backdrop-blur-md shadow-lg flex items-center justify-center text-cyan-200 text-sm font-bold select-none touch-none active:scale-95 transition"
+              aria-label="Fly Drone Right"
+            >
+              ▶
+            </button>
+          </div>
+
+          {/* Bottom-Right Vertical Ascend / Descend Controls */}
+          <div className="fixed bottom-5 right-5 z-30 pointer-events-auto flex flex-col gap-2">
+            <button
+              type="button"
+              onPointerDown={(e) => {
+                e.preventDefault();
+                droneFlightRef.current.verticalVelocity = 18.0;
+              }}
+              onPointerUp={() => {
+                droneFlightRef.current.verticalVelocity = 0;
+              }}
+              onPointerCancel={() => {
                 droneFlightRef.current.verticalVelocity = 0;
               }}
               onPointerLeave={() => {
                 droneFlightRef.current.verticalVelocity = 0;
               }}
-              className="w-14 h-14 rounded-2xl bg-slate-950/90 hover:bg-cyan-950/90 active:bg-cyan-900 border border-cyan-400/50 backdrop-blur-xl shadow-2xl flex flex-col items-center justify-center text-cyan-300 select-none touch-none active:scale-95 transition"
+              className="w-12 h-11 rounded-xl bg-slate-950/80 hover:bg-cyan-950/85 active:bg-cyan-900 border border-cyan-400/35 backdrop-blur-md shadow-lg flex flex-col items-center justify-center text-cyan-200 select-none touch-none active:scale-95 transition"
+              aria-label="Ascend Drone"
+            >
+              <span className="text-xs leading-none font-bold">▲</span>
+              <span className="text-[9px] font-semibold uppercase mt-0.5">Up</span>
+            </button>
+            <button
+              type="button"
+              onPointerDown={(e) => {
+                e.preventDefault();
+                droneFlightRef.current.verticalVelocity = -18.0;
+              }}
+              onPointerUp={() => {
+                droneFlightRef.current.verticalVelocity = 0;
+              }}
+              onPointerCancel={() => {
+                droneFlightRef.current.verticalVelocity = 0;
+              }}
+              onPointerLeave={() => {
+                droneFlightRef.current.verticalVelocity = 0;
+              }}
+              className="w-12 h-11 rounded-xl bg-slate-950/80 hover:bg-cyan-950/85 active:bg-cyan-900 border border-cyan-400/35 backdrop-blur-md shadow-lg flex flex-col items-center justify-center text-cyan-200 select-none touch-none active:scale-95 transition"
               aria-label="Descend Drone"
             >
-              <span className="text-lg leading-none font-black">▼</span>
-              <span className="text-[9px] font-bold tracking-wider uppercase mt-0.5">DOWN</span>
+              <span className="text-xs leading-none font-bold">▼</span>
+              <span className="text-[9px] font-semibold uppercase mt-0.5">Down</span>
             </button>
           </div>
         </>
@@ -11159,7 +12286,7 @@ export const CityViewport3D: React.FC<CityViewport3DProps> = ({
               onClick={() => jumpSatelliteTo(0, 0, 140)}
               className="shrink-0 px-3 py-1.5 rounded-full bg-slate-900/90 hover:bg-slate-800 border border-white/15 text-[11px] font-semibold text-slate-200 shadow-md active:scale-95 transition"
             >
-              🏙️ Visions City
+              🏙️ Fonima
             </button>
             <button
               type="button"
@@ -11173,14 +12300,14 @@ export const CityViewport3D: React.FC<CityViewport3DProps> = ({
               onClick={() => jumpSatelliteTo(198, 0, 140)}
               className="shrink-0 px-3 py-1.5 rounded-full bg-slate-900/90 hover:bg-slate-800 border border-white/15 text-[11px] font-semibold text-slate-200 shadow-md active:scale-95 transition"
             >
-              ⚡ J-Tech City
+              ⚡ Vision City
             </button>
             <button
               type="button"
               onClick={() => jumpSatelliteTo(99, -367.5, 160)}
               className="shrink-0 px-3 py-1.5 rounded-full bg-slate-900/90 hover:bg-slate-800 border border-white/15 text-[11px] font-semibold text-slate-200 shadow-md active:scale-95 transition"
             >
-              🌁 Skybridge
+              🌁 Great Naruto Bridge
             </button>
             <button
               type="button"
@@ -11194,7 +12321,7 @@ export const CityViewport3D: React.FC<CityViewport3DProps> = ({
               onClick={() => jumpSatelliteTo(0, -844, 140)}
               className="shrink-0 px-3 py-1.5 rounded-full bg-slate-900/90 hover:bg-slate-800 border border-white/15 text-[11px] font-semibold text-slate-200 shadow-md active:scale-95 transition"
             >
-              🍃 Konoha Village
+              🍃 Hidden Leaf
             </button>
             <button
               type="button"
