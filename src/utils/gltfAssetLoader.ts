@@ -808,35 +808,42 @@ class GltfAssetLoaderService {
         );
       }
 
-      const totalBytes = Number(response.headers.get('content-length') || 0);
-      let arrayBuffer: ArrayBuffer;
-
-      if (response.body && totalBytes > 0) {
-        const reader = response.body.getReader();
-        const chunks: Uint8Array[] = [];
-        let received = 0;
-        while (true) {
-          const { done, value } = await reader.read();
-          if (done) break;
-          if (value) {
-            chunks.push(value);
-            received += value.byteLength;
-            onProgress?.(Math.min(0.92, 0.08 + (received / totalBytes) * 0.84));
-          }
-        }
-        const merged = new Uint8Array(received);
-        let offset = 0;
-        for (const chunk of chunks) {
-          merged.set(chunk, offset);
-          offset += chunk.byteLength;
-        }
-        arrayBuffer = merged.buffer;
+      let parsePayload: ArrayBuffer | string;
+      if (format === 'gltf') {
+        parsePayload = await response.text();
+        onProgress?.(0.9);
       } else {
-        arrayBuffer = await response.arrayBuffer();
-        onProgress?.(0.88);
+        const totalBytes = Number(response.headers.get('content-length') || 0);
+        let arrayBuffer: ArrayBuffer;
+
+        if (response.body && totalBytes > 0) {
+          const reader = response.body.getReader();
+          const chunks: Uint8Array[] = [];
+          let received = 0;
+          while (true) {
+            const { done, value } = await reader.read();
+            if (done) break;
+            if (value) {
+              chunks.push(value);
+              received += value.byteLength;
+              onProgress?.(Math.min(0.92, 0.08 + (received / totalBytes) * 0.84));
+            }
+          }
+          const merged = new Uint8Array(received);
+          let offset = 0;
+          for (const chunk of chunks) {
+            merged.set(chunk, offset);
+            offset += chunk.byteLength;
+          }
+          arrayBuffer = merged.buffer;
+        } else {
+          arrayBuffer = await response.arrayBuffer();
+          onProgress?.(0.88);
+        }
+        parsePayload = arrayBuffer;
       }
 
-      const template = await this.parseAssetBuffer(arrayBuffer, {
+      const template = await this.parseAssetBuffer(parsePayload, {
         cacheKey: resolvedUrl,
         url: rawPath,
         format,
