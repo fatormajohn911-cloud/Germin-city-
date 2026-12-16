@@ -8899,6 +8899,46 @@ export const CityViewport3D: React.FC<CityViewport3DProps> = ({
     scene.add(playerRig.group);
     pickableObjects.push(...playerRig.pickMeshes);
 
+    let playerAnimationManager: GltfAnimationManager | null = null;
+    let loadedPlayerInstance: InstantiatedAsset | null = null;
+    gltfAssetLoader
+      .loadAndInstantiate(
+        '/assets/characters/civilians/Superhero_Male_FullBody.gltf',
+        {},
+        {
+          targetHeightMeters: 1.75,
+          groundAtZero: true,
+          centerXZ: true,
+          castShadow: true,
+          receiveShadow: true,
+          cloneMaterials: true,
+        }
+      )
+      .then((instance) => {
+        loadedPlayerInstance = instance;
+        playerRig.group.traverse((child) => {
+          if ((child as THREE.Mesh).isMesh) {
+            (child as THREE.Mesh).visible = false;
+          }
+        });
+        playerRig.group.add(instance.root);
+        playerAnimationManager = new GltfAnimationManager(
+          instance.modelRoot,
+          instance.clips,
+          'MaleResident'
+        );
+        if (playerAnimationManager.hasClip('idle')) {
+          playerAnimationManager.play('idle', {
+            loopMode: 'repeat',
+            speed: 1.0,
+            crossFadeSec: 0,
+          });
+        }
+      })
+      .catch((err) => {
+        console.warn('Real player 3D model fallback to procedural rig:', err);
+      });
+
     const playerState = {
       x: 0,
       y: 0,
@@ -10603,21 +10643,47 @@ export const CityViewport3D: React.FC<CityViewport3DProps> = ({
         playerLookDelta = normalizeAngle(angToPartner - playerRig.group.rotation.y);
       }
 
-      animateHumanoidRig({
-        rig: playerRig,
-        isMoving: playerIsMoving && !playerIsSittingNow,
-        moveIntensity: playerIsSittingNow ? 0 : playerMoveIntensity,
-        isJumping: playerState.isJumping,
-        verticalVelocity: playerState.vy,
-        isSliding: playerState.slideTimer > 0,
-        isTalking: Boolean(playerActiveBubbleRef.current),
-        isSitting: playerIsSittingNow,
-        lookTargetAngleDelta: playerLookDelta,
-        elapsedTime: elapsed,
-        deltaTime: dt,
-        isSelected: false,
-        emote: playerEmoteRef.current,
-      });
+      if (playerAnimationManager) {
+        playerAnimationManager.update(dt);
+        const isMoving = playerIsMoving && !playerIsSittingNow;
+        if (isMoving && playerAnimationManager.hasClip('walking')) {
+          if (
+            playerAnimationManager.getPlaybackState().activeClipName !== 'walking'
+          ) {
+            playerAnimationManager.play('walking', {
+              loopMode: 'repeat',
+              speed: Math.max(0.8, Math.min(1.8, playerSpeed / baseWalkSpeed)),
+              crossFadeSec: 0.15,
+            });
+          }
+        } else if (!isMoving && playerAnimationManager.hasClip('idle')) {
+          if (
+            playerAnimationManager.getPlaybackState().activeClipName !== 'idle'
+          ) {
+            playerAnimationManager.play('idle', {
+              loopMode: 'repeat',
+              speed: 1.0,
+              crossFadeSec: 0.15,
+            });
+          }
+        }
+      } else {
+        animateHumanoidRig({
+          rig: playerRig,
+          isMoving: playerIsMoving && !playerIsSittingNow,
+          moveIntensity: playerIsSittingNow ? 0 : playerMoveIntensity,
+          isJumping: playerState.isJumping,
+          verticalVelocity: playerState.vy,
+          isSliding: playerState.slideTimer > 0,
+          isTalking: Boolean(playerActiveBubbleRef.current),
+          isSitting: playerIsSittingNow,
+          lookTargetAngleDelta: playerLookDelta,
+          elapsedTime: elapsed,
+          deltaTime: dt,
+          isSelected: false,
+          emote: playerEmoteRef.current,
+        });
+      }
       updateHumanoidRigAppearance(playerRig, {
         skinColor: explorerRef.current.skinColor,
         outfitColor: explorerRef.current.outfitColor,
@@ -12377,6 +12443,13 @@ export const CityViewport3D: React.FC<CityViewport3DProps> = ({
       cloudCanopyMat.dispose();
       cloudExtraMat.dispose();
       sharedCloudPuffGeo.dispose();
+      playerAnimationManager?.dispose();
+      if (loadedPlayerInstance) {
+        disposeObject3DResources(loadedPlayerInstance.root, {
+          disposeGeometriesAndMaterials: false,
+          disposeMaterialsOnly: true,
+        });
+      }
       previewLoadToken++;
       clearActivePreviewResources(true);
       if (assetPreviewControllerRef && assetPreviewControllerRef.current === previewController) {

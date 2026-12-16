@@ -2,5 +2,20 @@
   "schemaVersion": 1,
   "assetRoot": "/assets",
   "description": "Germin City 3D Asset Manifest. Register local .glb or .gltf models and animation packs placed under public/assets/.",
-  "assets": []
+  "assets": [
+    {
+      "id": "superhero_male_fullbody",
+      "name": "Superhero Male Full Body",
+      "category": "character_civilian",
+      "path": "/assets/characters/civilians/Superhero_Male_FullBody.gltf",
+      "format": "gltf",
+      "targetHeightMeters": 1.75,
+      "compatibleSkeleton": "humanoid",
+      "tags": ["character", "civilian", "superhero", "rigged"],
+      "animations": [
+        { "name": "idle", "role": "idle", "loop": true },
+        { "name": "walking", "role": "walking", "loop": true }
+      ]
+    }
+  ]
 }
