@@ -4,14 +4,14 @@
   "description": "Germin City 3D Asset Manifest. Register local .glb or .gltf models and animation packs placed under public/assets/.",
   "assets": [
     {
-      "id": "male_character_glb",
-      "name": "Male Character GLB",
-      "category": "character_civilian",
-      "path": "/assets/characters/civilians/male_character.glb",
-      "format": "glb",
+      "id": "superhero_male_fullbody",
+      "name": "Superhero Male FullBody",
+      "category": "character_player",
+      "path": "/assets/characters/civilians/Superhero_Male_FullBody.gltf",
+      "format": "gltf",
       "targetHeightMeters": 1.75,
       "compatibleSkeleton": "humanoid",
-      "tags": ["character", "civilian", "rigged"],
+      "tags": ["character", "player", "civilian", "rigged"],
       "animations": [
         { "name": "idle", "role": "idle", "loop": true },
         { "name": "walking", "role": "walking", "loop": true }

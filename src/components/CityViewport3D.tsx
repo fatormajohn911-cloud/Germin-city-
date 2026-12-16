@@ -8903,7 +8903,7 @@ export const CityViewport3D: React.FC<CityViewport3DProps> = ({
     let loadedPlayerInstance: InstantiatedAsset | null = null;
     gltfAssetLoader
       .loadAndInstantiate(
-        '/assets/characters/civilians/male_character.glb',
+        '/assets/characters/civilians/Superhero_Male_FullBody.gltf',
         {},
         {
           targetHeightMeters: 1.75,
